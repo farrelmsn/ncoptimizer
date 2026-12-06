@@ -1,0 +1,4655 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  onAuthStateChanged,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut
+} from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  setDoc,
+  addDoc,
+  deleteDoc,
+  onSnapshot
+} from 'firebase/firestore';
+import {
+  Play,
+  Pause,
+  Upload,
+  Download,
+  Plus,
+  Edit3,
+  Trash2,
+  User,
+  Shield,
+  CheckCircle2,
+  AlertTriangle,
+  FolderOpen,
+  Search,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Save,
+  LogIn,
+  LogOut,
+  Cpu,
+  ArrowRight,
+  Sliders,
+  X
+} from 'lucide-react';
+
+// ============================================================================
+// FIREBASE INITIALIZATION (SUPPORTS VITE ENV VARS & RUNTIME CONFIG)
+// ============================================================================
+let db = null;
+let auth = null;
+let appId = 'nc-code-optimizer';
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@nccodeoptimizer.org').toLowerCase();
+
+function getFirebaseConfig() {
+  if (import.meta.env.VITE_FIREBASE_API_KEY && import.meta.env.VITE_FIREBASE_PROJECT_ID) {
+    return {
+      apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: import.meta.env.VITE_FIREBASE_APP_ID
+    };
+  }
+  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+    return JSON.parse(__firebase_config);
+  }
+  return null;
+}
+
+try {
+  const firebaseConfig = getFirebaseConfig();
+  if (firebaseConfig) {
+    const fbApp = initializeApp(firebaseConfig);
+    auth = getAuth(fbApp);
+    db = getFirestore(fbApp);
+    appId =
+      import.meta.env.VITE_FIREBASE_APP_ID ||
+      (typeof __app_id !== 'undefined' ? __app_id : 'nc-code-optimizer');
+  }
+} catch (err) {
+  console.warn('Firebase initialization skipped:', err);
+}
+
+function formatAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/popup-closed-by-user') return 'Google sign-in popup was closed before completing.';
+  if (code === 'auth/unauthorized-domain') {
+    return 'This domain is not authorized in Firebase Auth. Add your Vercel domain under Firebase Console -> Authentication -> Settings -> Authorized domains.';
+  }
+  if (code === 'auth/email-already-in-use') return 'An account with this email already exists. Please sign in instead.';
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Invalid email or password.';
+  }
+  if (code === 'auth/weak-password') return 'Password must be at least 6 characters.';
+  if (code === 'auth/invalid-email') return 'Please enter a valid email address.';
+  return err?.message || 'Authentication failed. Please try again.';
+}
+
+// ============================================================================
+// CURATED CNC MACHINE PRESETS (INDUSTRIAL & DESKTOP MACHINES + HAAS VF-2)
+// ============================================================================
+const MACHINE_PRESETS = [
+  {
+    id: 'haas-vf2',
+    name: 'Haas VF-2 (3-Axis VMC)',
+    description:
+      'Industrial 3-axis vertical machining center with 40-taper inline direct-drive spindle and 20-pocket tool changer. Published work envelope 762 × 406 × 508 mm, Haas NGC / Classic Haas Control (G17/G90/G21).',
+    xTravel: 762,
+    yTravel: 406,
+    zTravel: 508,
+    maxCutFeed: 16500,
+    maxPlungeFeed: 5000,
+    rapidRate: 25400,
+    spindleMax: 8100,
+    spindleMin: 100,
+    safeHeight: 15,
+    maxShank: 20,
+    toolChangePolicy: 'Automatic tool changer (M6)',
+    isCustom: false
+  },
+  {
+    id: 'haas-mini-mill',
+    name: 'Haas Mini Mill (3-Axis VMC)',
+    description:
+      'Compact 40-taper vertical machining center designed for small precision components and prototyping. Published work envelope 406 × 305 × 254 mm, Haas NGC / CHC control.',
+    xTravel: 406,
+    yTravel: 305,
+    zTravel: 254,
+    maxCutFeed: 12700,
+    maxPlungeFeed: 4000,
+    rapidRate: 15240,
+    spindleMax: 6000,
+    spindleMin: 100,
+    safeHeight: 15,
+    maxShank: 16,
+    toolChangePolicy: 'Automatic tool changer (M6)',
+    isCustom: false
+  },
+  {
+    id: 'mazak-vcn530c',
+    name: 'Mazak VCN-530C (SmoothG / Fanuc)',
+    description:
+      'High-speed 40-taper vertical machining center with MAZATROL SmoothG / EIA-ISO G-code compatibility. Published work envelope 1050 × 530 × 510 mm, 12,000 rpm spindle.',
+    xTravel: 1050,
+    yTravel: 530,
+    zTravel: 510,
+    maxCutFeed: 18000,
+    maxPlungeFeed: 6000,
+    rapidRate: 36000,
+    spindleMax: 12000,
+    spindleMin: 60,
+    safeHeight: 15,
+    maxShank: 20,
+    toolChangePolicy: 'Automatic tool changer (M6)',
+    isCustom: false
+  },
+  {
+    id: 'dmg-cmx600v',
+    name: 'DMG MORI CMX 600 V (3-Axis VMC)',
+    description:
+      'Rigid C-frame 3-axis vertical milling center with inlineMaster spindle and 30-tool magazine. Published work envelope 600 × 560 × 510 mm, Siemens / Fanuc ISO mode.',
+    xTravel: 600,
+    yTravel: 560,
+    zTravel: 510,
+    maxCutFeed: 15000,
+    maxPlungeFeed: 5000,
+    rapidRate: 30000,
+    spindleMax: 12000,
+    spindleMin: 50,
+    safeHeight: 15,
+    maxShank: 20,
+    toolChangePolicy: 'Automatic tool changer (M6)',
+    isCustom: false
+  },
+  {
+    id: 'tormach-1100mx',
+    name: 'Tormach 1100MX (PathPilot)',
+    description:
+      'BT30 rigid-tapping benchtop/stand CNC mill running PathPilot LinuxCNC dialect. Published work envelope 457 × 279 × 412 mm, 10,000 rpm servo spindle.',
+    xTravel: 457,
+    yTravel: 279,
+    zTravel: 412,
+    maxCutFeed: 3400,
+    maxPlungeFeed: 1500,
+    rapidRate: 3400,
+    spindleMax: 10000,
+    spindleMin: 100,
+    safeHeight: 10,
+    maxShank: 12.7,
+    toolChangePolicy: 'Pause for manual tool change (M0)',
+    isCustom: false
+  },
+  {
+    id: 'shapeoko-pro-xxl',
+    name: 'Shapeoko 4 / Pro XXL (GRBL)',
+    description:
+      'Heavy-duty gantry CNC router with linear rails and 65 mm router mount (ER11 / 1/4 in collet). Published work area 838 × 838 × 102 mm, GRBL 1.1f.',
+    xTravel: 838,
+    yTravel: 838,
+    zTravel: 102,
+    maxCutFeed: 5000,
+    maxPlungeFeed: 1500,
+    rapidRate: 10000,
+    spindleMax: 24000,
+    spindleMin: 10000,
+    safeHeight: 6,
+    maxShank: 6.35,
+    toolChangePolicy: 'One file per bit (recommended)',
+    isCustom: false
+  },
+  {
+    id: 'lunyee-3018-pro-max',
+    name: 'LUNYEE 3018 Pro Max (GRBL)',
+    description:
+      'All-metal 3018 with a 500 W spindle and an ER11 collet. Published work area 300 × 180 × 80 mm, GRBL 1.1. The spindle speed is not published — 10,000 rpm is assumed; check GRBL $30.',
+    xTravel: 300,
+    yTravel: 180,
+    zTravel: 80,
+    maxCutFeed: 1500,
+    maxPlungeFeed: 500,
+    rapidRate: 2000,
+    spindleMax: 10000,
+    spindleMin: 3000,
+    safeHeight: 5,
+    maxShank: 3.175,
+    toolChangePolicy: 'One file per bit (recommended)',
+    isCustom: false
+  },
+  {
+    id: 'generic-3018',
+    name: 'Generic 3018 (GRBL, 775 spindle)',
+    description:
+      'Entry-level aluminum/bakelite 3018 desktop CNC router equipped with 775 DC motor and ER11 collet. Published work area 300 × 180 × 45 mm, GRBL 1.1.',
+    xTravel: 300,
+    yTravel: 180,
+    zTravel: 45,
+    maxCutFeed: 1000,
+    maxPlungeFeed: 400,
+    rapidRate: 1500,
+    spindleMax: 10000,
+    spindleMin: 1000,
+    safeHeight: 5,
+    maxShank: 3.175,
+    toolChangePolicy: 'One file per bit (recommended)',
+    isCustom: false
+  },
+  {
+    id: 'custom-machine',
+    name: 'Custom machine',
+    description:
+      'User-defined CNC machine envelope and kinematic limits. Edit the machine name, work travel axes, feedrate caps, spindle RPM bounds, safe Z height, and collet shank capacity below.',
+    xTravel: 500,
+    yTravel: 400,
+    zTravel: 250,
+    maxCutFeed: 5000,
+    maxPlungeFeed: 1500,
+    rapidRate: 10000,
+    spindleMax: 12000,
+    spindleMin: 1000,
+    safeHeight: 10,
+    maxShank: 12.7,
+    toolChangePolicy: 'One file per bit (recommended)',
+    isCustom: true
+  }
+];
+
+const MACHINE_STORAGE_KEY = 'nc_code_optimizer_machine_v1';
+
+function loadSavedMachine() {
+  try {
+    const raw = localStorage.getItem(MACHINE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.name && parsed.xTravel) {
+        return { ...MACHINE_PRESETS[0], ...parsed };
+      }
+    }
+  } catch (e) {}
+  return { ...MACHINE_PRESETS[0] };
+}
+
+// ============================================================================
+// AUTOMATIC MACHINE / CONTROLLER DETECTOR FROM UPLOADED .NC FILE
+// ============================================================================
+function detectMachineFromNC(ncText) {
+  const upper = ncText.toUpperCase();
+  const headerSlice = upper.slice(0, 1500);
+
+  if (headerSlice.includes('MINI MILL')) {
+    return {
+      presetId: 'haas-mini-mill',
+      label: 'Haas Mini Mill (Haas NGC/CHC)',
+      reason: 'Header mentions Mini Mill'
+    };
+  }
+  if (
+    headerSlice.includes('HAAS') ||
+    headerSlice.includes('VF-2') ||
+    (upper.includes('G53') && upper.includes('G43') && upper.includes('M6'))
+  ) {
+    return {
+      presetId: 'haas-vf2',
+      label: 'Haas VF-2 (Haas NGC / CHC)',
+      reason: 'Detected Haas G53 / G43 / M6 block structure'
+    };
+  }
+  if (headerSlice.includes('MAZAK') || headerSlice.includes('SMOOTH')) {
+    return {
+      presetId: 'mazak-vcn530c',
+      label: 'Mazak VCN-530C (SmoothG / Fanuc)',
+      reason: 'Detected Mazak / SmoothG post header'
+    };
+  }
+  if (headerSlice.includes('DMG') || headerSlice.includes('MORI') || headerSlice.includes('SIEMENS')) {
+    return {
+      presetId: 'dmg-cmx600v',
+      label: 'DMG MORI CMX 600 V',
+      reason: 'Detected DMG MORI / ISO post header'
+    };
+  }
+  if (headerSlice.includes('TORMACH') || headerSlice.includes('PATHPILOT')) {
+    return {
+      presetId: 'tormach-1100mx',
+      label: 'Tormach 1100MX (PathPilot)',
+      reason: 'Detected PathPilot post signature'
+    };
+  }
+  if (headerSlice.includes('SHAPEOKO') || headerSlice.includes('CARBIDE')) {
+    return {
+      presetId: 'shapeoko-pro-xxl',
+      label: 'Shapeoko 4 / Pro XXL (GRBL)',
+      reason: 'Detected Carbide / Shapeoko GRBL header'
+    };
+  }
+  if (headerSlice.includes('GRBL') || (!upper.includes('G43') && !upper.includes('M6'))) {
+    return {
+      presetId: 'lunyee-3018-pro-max',
+      label: 'LUNYEE 3018 Pro Max (GRBL)',
+      reason: 'Detected GRBL dialect (no G43/M6 ATC blocks)'
+    };
+  }
+  return {
+    presetId: 'haas-vf2',
+    label: 'Haas VF-2 (3-Axis VMC)',
+    reason: 'Standard 3-axis ISO G-code'
+  };
+}
+
+// ============================================================================
+// REALISTIC SAMPLE .NC G-CODE GENERATORS
+// ============================================================================
+function generateValveBodySampleNC() {
+  const lines = [
+    '%',
+    'O01001 (LOWER_VALVE_BODY_ASYMMETRIC_HAAS_VF2)',
+    '(T7 D=3.0 CR=0.0 - ZMIN=-0.25 - FLAT END MILL)',
+    'N10 G90 G17 G21',
+    'N20 G53 G0 Z0.',
+    'N25 T7 M6',
+    'N30 S4000 M3',
+    'N35 G54',
+    '(2D Pocket1)'
+  ];
+
+  const pockets = [
+    { cx: -78, cy: 26, w: 22, h: 16, skew: 3, hasLocalRetract: true },
+    { cx: 82, cy: -28, w: 24, h: 14, skew: -4, hasLocalRetract: true },
+    { cx: -48, cy: -34, w: 28, h: 18, skew: 2, hasLocalRetract: true },
+    { cx: 44, cy: 32, w: 26, h: 17, skew: -2, hasLocalRetract: true },
+    { cx: -12, cy: 14, w: 20, h: 24, skew: 5, hasLocalRetract: false },
+    { cx: 14, cy: -18, w: 18, h: 20, skew: -3, hasLocalRetract: true },
+    { cx: -86, cy: -18, w: 16, h: 22, skew: 2, hasLocalRetract: false },
+    { cx: 74, cy: 22, w: 20, h: 18, skew: -3, hasLocalRetract: true },
+    { cx: -32, cy: 36, w: 22, h: 12, skew: 4, hasLocalRetract: false },
+    { cx: 36, cy: -36, w: 24, h: 13, skew: -2, hasLocalRetract: false },
+    { cx: 0, cy: 38, w: 18, h: 12, skew: 1, hasLocalRetract: false },
+    { cx: -16, cy: -38, w: 20, h: 12, skew: -1, hasLocalRetract: false }
+  ];
+
+  let n = 45;
+  const f = (v) => v.toFixed(3);
+
+  pockets.forEach((p, idx) => {
+    const x0 = p.cx - p.w * 0.22;
+    const y0 = p.cy - p.h * 0.22;
+    lines.push(`N${n} G1 X${f(x0)} Y${f(y0)} F1200.`); n += 5;
+    if (idx === 0) {
+      lines.push(`N${n} G0 G43 Z15. H7`); n += 5;
+    } else {
+      lines.push(`N${n} G0 Z15.`); n += 5;
+    }
+    lines.push(`N${n} G0 Z4.`); n += 5;
+    lines.push(`N${n} G1 Z-0.25 F30.`); n += 5;
+
+    const iw = p.w * 0.25;
+    const ih = p.h * 0.25;
+    lines.push(`N${n} G1 X${f(p.cx + iw)} Y${f(p.cy - ih)} F150.`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx + iw + p.skew * 0.4)} Y${f(p.cy + ih)}`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx - iw + p.skew * 0.4)} Y${f(p.cy + ih)}`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx - iw)} Y${f(p.cy - ih)}`); n += 5;
+
+    const ow = p.w * 0.48;
+    const oh = p.h * 0.48;
+
+    if (p.hasLocalRetract) {
+      lines.push(`N${n} G0 Z5.`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy + oh)} F1200.`); n += 5;
+      lines.push(`N${n} G0 Z4.`); n += 5;
+      lines.push(`N${n} G1 Z-0.25 F30.`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx - ow + p.skew)} Y${f(p.cy + oh)} F150.`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)}`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy - oh)}`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx + ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
+    } else {
+      lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)} F150.`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy - oh)}`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx + ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx - ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
+      lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)}`); n += 5;
+    }
+
+    lines.push(`N${n} G0 Z15.`); n += 5;
+  });
+
+  lines.push(`N${n} M5`);
+  lines.push(`N${n + 5} G53 G0 Z0.`);
+  lines.push(`N${n + 10} M30`);
+  lines.push('%');
+  return lines.join('\n');
+}
+
+function generateFourPocketManifoldSampleNC() {
+  const lines = [
+    '%',
+    'O02004 (FOUR_POCKET_MANIFOLD_HAAS)',
+    '(T1 D=3.0 CR=0.0 - ZMIN=-1.20 - FLAT END MILL)',
+    'N10 G90 G17 G21',
+    'N20 G53 G0 Z0.',
+    'N25 T1 M6',
+    'N30 S5500 M3',
+    'N35 G54'
+  ];
+  let n = 45;
+  const f = (v) => v.toFixed(3);
+  const pockets = [
+    { cx: -45, cy: 25, r: 14 },
+    { cx: 48, cy: -22, r: 16 },
+    { cx: -42, cy: -26, r: 12 },
+    { cx: 44, cy: 26, r: 15 }
+  ];
+
+  pockets.forEach((p, idx) => {
+    lines.push(`N${n} G0 X${f(p.cx - p.r)} Y${f(p.cy)}`); n += 5;
+    if (idx === 0) {
+      lines.push(`N${n} G0 G43 Z15. H1`); n += 5;
+    } else {
+      lines.push(`N${n} G0 Z15.`); n += 5;
+    }
+    lines.push(`N${n} G1 Z-1.200 F60.`); n += 5;
+    lines.push(`N${n} G2 X${f(p.cx + p.r)} Y${f(p.cy)} I${f(p.r)} J0.000 F240.`); n += 5;
+    lines.push(`N${n} G2 X${f(p.cx - p.r)} Y${f(p.cy)} I${f(-p.r)} J0.000`); n += 5;
+    lines.push(`N${n} G0 Z15.`); n += 5;
+  });
+
+  lines.push(`N${n} M5`);
+  lines.push(`N${n + 5} G53 G0 Z0.`);
+  lines.push(`N${n + 10} M30`);
+  lines.push('%');
+  return lines.join('\n');
+}
+
+// ============================================================================
+// TECHNICAL CAD SVG SCHEMATIC LOGOS
+// ============================================================================
+function FrameworkLogoSVG({ variant = 'two-stage', customUrl = '' }) {
+  if (customUrl) {
+    return (
+      <img
+        src={customUrl}
+        alt="Optimizer Framework Logo"
+        className="w-full h-full object-contain bg-white"
+      />
+    );
+  }
+
+  if (variant === 'atsp-sequencer') {
+    return (
+      <svg viewBox="0 0 240 120" className="w-full h-full bg-[#F8FAFC]">
+        <defs>
+          <pattern id="grid-atsp" width="12" height="12" patternUnits="userSpaceOnUse">
+            <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
+          </pattern>
+        </defs>
+        <rect width="240" height="120" fill="url(#grid-atsp)" />
+        <circle cx="54" cy="36" r="18" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
+        <circle cx="182" cy="34" r="19" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
+        <circle cx="62" cy="84" r="16" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
+        <circle cx="176" cy="84" r="17" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
+        <path d="M 56 54 L 60 68" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
+        <path d="M 78 84 L 159 84" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
+        <path d="M 178 67 L 180 53" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
+        <circle cx="56" cy="54" r="2.4" fill="#B91C1C" />
+        <circle cx="60" cy="68" r="2.4" fill="#15803D" />
+        <circle cx="78" cy="84" r="2.4" fill="#B91C1C" />
+        <circle cx="159" cy="84" r="2.4" fill="#15803D" />
+        <circle cx="178" cy="67" r="2.4" fill="#B91C1C" />
+        <circle cx="180" cy="53" r="2.4" fill="#15803D" />
+        <text x="10" y="113" fontSize="8" fontFamily="monospace" fill="#475569">
+          OPEN-PATH ATSP REGION SEQUENCER
+        </text>
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 240 120" className="w-full h-full bg-[#F8FAFC]">
+      <defs>
+        <pattern id="grid-2s" width="12" height="12" patternUnits="userSpaceOnUse">
+          <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
+        </pattern>
+      </defs>
+      <rect width="240" height="120" fill="url(#grid-2s)" />
+      <polygon points="18,22 88,18 96,54 74,88 22,82" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
+      <polygon points="28,30 78,27 84,50 68,78 30,73" fill="none" stroke="#64748B" strokeWidth="0.9" />
+      <polyline points="42,46 58,36 74,48" fill="none" stroke="#15803D" strokeWidth="1.8" />
+      <circle cx="42" cy="46" r="2.3" fill="#B91C1C" />
+      <circle cx="74" cy="48" r="2.3" fill="#15803D" />
+      <circle cx="68" cy="78" r="2.5" fill="#B91C1C" />
+
+      <polygon points="134,26 218,20 222,86 150,92 126,62" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
+      <polygon points="144,35 208,30 211,76 156,81 138,58" fill="none" stroke="#64748B" strokeWidth="0.9" />
+      <circle cx="144" cy="35" r="2.5" fill="#15803D" />
+
+      <path d="M 68 78 L 144 35" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
+      <text x="10" y="113" fontSize="8" fontFamily="monospace" fill="#475569">
+        TWO-STAGE: OPEN-PATH ATSP + DIJKSTRA
+      </text>
+    </svg>
+  );
+}
+
+// ============================================================================
+// UNIVERSAL G-CODE (.NC) PARSER, MACHINE LIMIT CHECKER & OPTIMIZER ENGINE
+// ============================================================================
+function extractToolDiameterFromNC(ncText) {
+  const match = ncText.match(/\(.*?\bD\s*=\s*(\d+(?:\.\d+)?)/i);
+  if (match && match[1]) {
+    const val = parseFloat(match[1]);
+    if (!Number.isNaN(val) && val > 0 && val <= 100) return val;
+  }
+  return null;
+}
+
+function discretizeArcPoints(mode, x1, y1, z1, x2, y2, z2, iVal, jVal, rVal) {
+  let cx, cy, r;
+  if (rVal !== null && rVal !== 0) {
+    r = Math.abs(rVal);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return [{ x: x2, y: y2, z: z2 }];
+    const h = Math.sqrt(Math.max(0, r * r - (d / 2) * (d / 2)));
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    const ux = -dy / d;
+    const uy = dx / d;
+    const sign = (mode === 'G3' ? 1 : -1) * (rVal > 0 ? 1 : -1);
+    cx = mx + sign * h * ux;
+    cy = my + sign * h * uy;
+  } else {
+    cx = x1 + iVal;
+    cy = y1 + jVal;
+    r = Math.hypot(x1 - cx, y1 - cy);
+  }
+
+  if (r < 1e-6) return [{ x: x2, y: y2, z: z2 }];
+
+  const startAng = Math.atan2(y1 - cy, x1 - cx);
+  const endAng = Math.atan2(y2 - cy, x2 - cx);
+  let sweep = endAng - startAng;
+
+  if (mode === 'G2') {
+    while (sweep >= 0) sweep -= 2 * Math.PI;
+  } else {
+    while (sweep <= 0) sweep += 2 * Math.PI;
+  }
+  if (Math.abs(sweep) < 1e-4 && Math.hypot(x2 - x1, y2 - y1) < 1e-4) {
+    sweep = mode === 'G2' ? -2 * Math.PI : 2 * Math.PI;
+  }
+
+  const steps = Math.max(6, Math.min(48, Math.ceil(Math.abs(sweep) / (Math.PI / 18))));
+  const pts = [];
+  for (let s = 1; s <= steps; s++) {
+    const t = s / steps;
+    const ang = startAng + sweep * t;
+    pts.push({
+      x: cx + r * Math.cos(ang),
+      y: cy + r * Math.sin(ang),
+      z: z1 + (z2 - z1) * t
+    });
+  }
+  return pts;
+}
+
+function parseAndOptimizeNC(ncText, config = {}) {
+  const toolDiameter = Number(config.toolDiameter || 3.0);
+  const machine = config.machine || MACHINE_PRESETS[0];
+  const rawLines = ncText.split(/\r?\n/);
+
+  const segments = [];
+  let curX = 0;
+  let curY = 0;
+  let curZ = Number(machine.safeHeight || 15.0);
+  let motionMode = 'G0';
+  let isIncremental = false;
+  let unitScale = 1.0;
+  let feedRate = 150.0;
+  let hasXYInit = false;
+
+  let maxProgrammedFeed = 0;
+  let maxProgrammedPlunge = 0;
+  const spindleValues = [];
+
+  const tokenRegex = /([XYZIJKRGFS])([+-]?\d*\.?\d+)/gi;
+
+  rawLines.forEach((rawLine, idx) => {
+    const lineNo = idx + 1;
+    const clean = rawLine.replace(/\(.*?\)/g, '').trim();
+    if (!clean || clean === '%' || clean.startsWith('O')) return;
+    if (clean.includes('G53')) return;
+
+    let targetX = curX;
+    let targetY = curY;
+    let targetZ = curZ;
+    let dX = 0;
+    let dY = 0;
+    let dZ = 0;
+    let hasX = false;
+    let hasY = false;
+    let hasZ = false;
+    let iVal = 0;
+    let jVal = 0;
+    let rVal = null;
+
+    let match;
+    tokenRegex.lastIndex = 0;
+    while ((match = tokenRegex.exec(clean)) !== null) {
+      const letter = match[1].toUpperCase();
+      const val = parseFloat(match[2]);
+      if (letter === 'G') {
+        if (val === 0) motionMode = 'G0';
+        else if (val === 1) motionMode = 'G1';
+        else if (val === 2) motionMode = 'G2';
+        else if (val === 3) motionMode = 'G3';
+        else if (val === 90) isIncremental = false;
+        else if (val === 91) isIncremental = true;
+        else if (val === 20) unitScale = 25.4;
+        else if (val === 21) unitScale = 1.0;
+      } else if (letter === 'X') {
+        hasX = true;
+        dX = val * unitScale;
+      } else if (letter === 'Y') {
+        hasY = true;
+        dY = val * unitScale;
+      } else if (letter === 'Z') {
+        hasZ = true;
+        dZ = val * unitScale;
+      } else if (letter === 'I') {
+        iVal = val * unitScale;
+      } else if (letter === 'J') {
+        jVal = val * unitScale;
+      } else if (letter === 'R') {
+        rVal = val * unitScale;
+      } else if (letter === 'F') {
+        feedRate = val * unitScale;
+      } else if (letter === 'S') {
+        if (val > 0) spindleValues.push(val);
+      }
+    }
+
+    if (!hasX && !hasY && !hasZ) return;
+
+    if (isIncremental) {
+      targetX = curX + dX;
+      targetY = curY + dY;
+      targetZ = curZ + dZ;
+    } else {
+      if (hasX) targetX = dX;
+      if (hasY) targetY = dY;
+      if (hasZ) targetZ = dZ;
+    }
+
+    if (!hasXYInit && (hasX || hasY)) {
+      curX = targetX;
+      curY = targetY;
+      hasXYInit = true;
+      return;
+    }
+
+    if (motionMode !== 'G0') {
+      if (feedRate > maxProgrammedFeed) maxProgrammedFeed = feedRate;
+      if (targetZ < curZ - 1e-4 && feedRate > maxProgrammedPlunge) {
+        maxProgrammedPlunge = feedRate;
+      }
+    }
+
+    const polyPoints =
+      motionMode === 'G2' || motionMode === 'G3'
+        ? discretizeArcPoints(
+            motionMode,
+            curX,
+            curY,
+            curZ,
+            targetX,
+            targetY,
+            targetZ,
+            iVal,
+            jVal,
+            rVal
+          )
+        : [{ x: targetX, y: targetY, z: targetZ }];
+
+    let segLength = 0;
+    let prevPt = { x: curX, y: curY, z: curZ };
+    polyPoints.forEach((pt) => {
+      segLength += Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y, pt.z - prevPt.z);
+      prevPt = pt;
+    });
+
+    if (segLength > 1e-6) {
+      segments.push({
+        lineNo,
+        mode: motionMode,
+        x1: curX,
+        y1: curY,
+        z1: curZ,
+        x2: targetX,
+        y2: targetY,
+        z2: targetZ,
+        i: iVal,
+        j: jVal,
+        r: rVal,
+        feed: feedRate,
+        length: segLength,
+        polyPoints
+      });
+    }
+
+    curX = targetX;
+    curY = targetY;
+    curZ = targetZ;
+  });
+
+  if (segments.length === 0) {
+    throw new Error('No valid G0/G1/G2/G3 coordinate blocks were found in the uploaded NC file.');
+  }
+
+  const zVals = segments.map((s) => Math.min(s.z1, s.z2));
+  const minZ = Math.min(...zVals);
+  const maxZ = Math.max(...zVals);
+  const cutZThreshold = minZ < 0 ? minZ * 0.25 : minZ + (maxZ - minZ) * 0.25;
+
+  segments.forEach((s) => {
+    const atCutDepth = s.z1 <= cutZThreshold + 0.02 && s.z2 <= cutZThreshold + 0.02;
+    const isPlungeCut = s.z2 < s.z1 && s.z2 <= cutZThreshold + 0.02 && s.mode !== 'G0';
+    s.isCutting = (atCutDepth && s.mode !== 'G0') || isPlungeCut;
+  });
+
+  const globalClearanceZ = Math.max(Number(machine.safeHeight || 5.0), maxZ * 0.65);
+  const regions = [];
+  let currentRegion = null;
+
+  segments.forEach((s) => {
+    const isGlobalRetract = !s.isCutting && (s.z1 >= globalClearanceZ || s.z2 >= globalClearanceZ);
+    if (s.isCutting) {
+      if (!currentRegion) {
+        currentRegion = {
+          id: regions.length + 1,
+          segments: [],
+          localLinks: [],
+          depthZ: Number(s.z2.toFixed(3))
+        };
+        regions.push(currentRegion);
+      }
+      currentRegion.segments.push(s);
+    } else if (isGlobalRetract) {
+      if (currentRegion && currentRegion.segments.length > 0) {
+        currentRegion = null;
+      }
+    } else if (currentRegion) {
+      currentRegion.segments.push(s);
+    }
+  });
+
+  if (regions.length === 0) {
+    regions.push({
+      id: 1,
+      segments: segments.filter((s) => s.isCutting),
+      localLinks: [],
+      depthZ: minZ
+    });
+  }
+
+  let totalProgrammedCuttingDist = 0;
+  let baselineBetweenRegionsDist = 0;
+  let baselineLinkingDist = 0;
+  let totalLinkingEvents = 0;
+
+  regions.forEach((reg) => {
+    const cutSegs = reg.segments.filter((s) => s.isCutting);
+    reg.entryPoint = { x: cutSegs[0].x1, y: cutSegs[0].y1, z: cutSegs[0].z1 };
+    reg.exitPoint = {
+      x: cutSegs[cutSegs.length - 1].x2,
+      y: cutSegs[cutSegs.length - 1].y2,
+      z: cutSegs[cutSegs.length - 1].z2
+    };
+    reg.depthZ = Number(cutSegs[cutSegs.length - 1].z2.toFixed(3));
+
+    cutSegs.forEach((cs) => {
+      totalProgrammedCuttingDist += cs.length;
+    });
+
+    let linkGroup = [];
+    reg.segments.forEach((s) => {
+      if (!s.isCutting) {
+        linkGroup.push(s);
+      } else if (linkGroup.length > 0) {
+        const linkDist = linkGroup.reduce((acc, item) => acc + item.length, 0);
+        if (linkDist > 0.05) {
+          reg.localLinks.push({
+            id: `${reg.id}-${reg.localLinks.length + 1}`,
+            source: { x: linkGroup[0].x1, y: linkGroup[0].y1, z: linkGroup[0].z1 },
+            target: {
+              x: linkGroup[linkGroup.length - 1].x2,
+              y: linkGroup[linkGroup.length - 1].y2,
+              z: linkGroup[linkGroup.length - 1].z2
+            },
+            baselineDist: linkDist,
+            segments: linkGroup
+          });
+          baselineLinkingDist += linkDist;
+          totalLinkingEvents++;
+        }
+        linkGroup = [];
+      }
+    });
+  });
+
+  // Baseline Tool Travel Between Cutting Regions
+  const betweenRegionMovesBaseline = [];
+  for (let i = 0; i < regions.length - 1; i++) {
+    const rA = regions[i];
+    const rB = regions[i + 1];
+    const xy = Math.hypot(rB.entryPoint.x - rA.exitPoint.x, rB.entryPoint.y - rA.exitPoint.y);
+    const zTravel =
+      Math.abs(globalClearanceZ - rA.exitPoint.z) + Math.abs(globalClearanceZ - rB.entryPoint.z);
+    const totalMove = xy + zTravel;
+    baselineBetweenRegionsDist += totalMove;
+    betweenRegionMovesBaseline.push({
+      from: rA.id,
+      to: rB.id,
+      x1: rA.exitPoint.x,
+      y1: rA.exitPoint.y,
+      x2: rB.entryPoint.x,
+      y2: rB.entryPoint.y,
+      dist: totalMove
+    });
+  }
+
+  // Stage 1: Open-Path ATSP (Directed Euclidean Cost Matrix, Fixed Start, Free End)
+  let optimizedOrder = regions.map((_, idx) => idx);
+  if (regions.length > 2) {
+    const nReg = regions.length;
+    const cost = Array.from({ length: nReg }, () => Array(nReg).fill(0));
+    for (let i = 0; i < nReg; i++) {
+      for (let j = 0; j < nReg; j++) {
+        if (i === j) continue;
+        cost[i][j] = Math.hypot(
+          regions[j].entryPoint.x - regions[i].exitPoint.x,
+          regions[j].entryPoint.y - regions[i].exitPoint.y
+        );
+      }
+    }
+
+    const visited = new Set([0]);
+    const tour = [0];
+    while (tour.length < nReg) {
+      const last = tour[tour.length - 1];
+      let bestNext = -1;
+      let bestCost = Infinity;
+      for (let cand = 0; cand < nReg; cand++) {
+        if (!visited.has(cand) && cost[last][cand] < bestCost) {
+          bestCost = cost[last][cand];
+          bestNext = cand;
+        }
+      }
+      if (bestNext === -1) break;
+      visited.add(bestNext);
+      tour.push(bestNext);
+    }
+
+    const tourCost = (arr) => {
+      let sum = 0;
+      for (let k = 0; k < arr.length - 1; k++) sum += cost[arr[k]][arr[k + 1]];
+      return sum;
+    };
+
+    let improved = true;
+    let guard = 0;
+    while (improved && guard < 120) {
+      improved = false;
+      guard++;
+      for (let i = 1; i < tour.length - 1; i++) {
+        for (let j = i + 1; j < tour.length; j++) {
+          const cand = [
+            ...tour.slice(0, i),
+            ...tour.slice(i, j + 1).reverse(),
+            ...tour.slice(j + 1)
+          ];
+          if (tourCost(cand) + 1e-4 < tourCost(tour)) {
+            for (let m = 0; m < tour.length; m++) tour[m] = cand[m];
+            improved = true;
+          }
+        }
+      }
+    }
+    optimizedOrder = tour;
+  }
+
+  let optimizedBetweenRegionsDist = 0;
+  const betweenRegionMovesOptimized = [];
+  for (let i = 0; i < optimizedOrder.length - 1; i++) {
+    const rA = regions[optimizedOrder[i]];
+    const rB = regions[optimizedOrder[i + 1]];
+    const xy = Math.hypot(rB.entryPoint.x - rA.exitPoint.x, rB.entryPoint.y - rA.exitPoint.y);
+    const zTravel =
+      Math.abs(globalClearanceZ - rA.exitPoint.z) + Math.abs(globalClearanceZ - rB.entryPoint.z);
+    const totalMove = xy + zTravel;
+    optimizedBetweenRegionsDist += totalMove;
+    betweenRegionMovesOptimized.push({
+      from: rA.id,
+      to: rB.id,
+      x1: rA.exitPoint.x,
+      y1: rA.exitPoint.y,
+      x2: rB.entryPoint.x,
+      y2: rB.entryPoint.y,
+      dist: totalMove
+    });
+  }
+
+  // Stage 2: Direct Linking & Constraint-Based Dijkstra
+  let optimizedLinkingDist = 0;
+  let directLinkCount = 0;
+  let dijkstraLinkCount = 0;
+  let retainedLinkCount = 0;
+  const localLinkResults = [];
+
+  optimizedOrder.forEach((regIdx) => {
+    const reg = regions[regIdx];
+    const cutSegs = reg.segments.filter((s) => s.isCutting);
+
+    reg.localLinks.forEach((lnk) => {
+      const directXY = Math.hypot(lnk.target.x - lnk.source.x, lnk.target.y - lnk.source.y);
+      const zDiff = Math.abs(lnk.target.z - lnk.source.z);
+
+      let isDirectFeasible = zDiff <= 0.05 && directXY > 0.2;
+      if (isDirectFeasible) {
+        for (let step = 1; step <= 8; step++) {
+          const t = step / 9;
+          const sx = lnk.source.x + (lnk.target.x - lnk.source.x) * t;
+          const sy = lnk.source.y + (lnk.target.y - lnk.source.y) * t;
+          let minDist = Infinity;
+          for (let c = 0; c < cutSegs.length; c++) {
+            const cs = cutSegs[c];
+            const vx = cs.x2 - cs.x1;
+            const vy = cs.y2 - cs.y1;
+            const lenSq = vx * vx + vy * vy || 1e-9;
+            const proj = Math.max(0, Math.min(1, ((sx - cs.x1) * vx + (sy - cs.y1) * vy) / lenSq));
+            const px = cs.x1 + proj * vx;
+            const py = cs.y1 + proj * vy;
+            const d = Math.hypot(sx - px, sy - py);
+            if (d < minDist) minDist = d;
+          }
+          if (minDist > toolDiameter * 1.15) {
+            isDirectFeasible = false;
+            break;
+          }
+        }
+      }
+
+      if (isDirectFeasible && directXY + 0.05 < lnk.baselineDist) {
+        directLinkCount++;
+        optimizedLinkingDist += directXY;
+        localLinkResults.push({
+          ...lnk,
+          method: 'Direct Linking',
+          optimizedDist: directXY,
+          saving: lnk.baselineDist - directXY,
+          waypoints: [
+            { x: lnk.source.x, y: lnk.source.y },
+            { x: lnk.target.x, y: lnk.target.y }
+          ]
+        });
+      } else {
+        const nodes = [{ x: lnk.source.x, y: lnk.source.y }];
+        cutSegs.forEach((cs) => {
+          nodes.push({ x: cs.x1, y: cs.y1 });
+          nodes.push({ x: (cs.x1 + cs.x2) / 2, y: (cs.y1 + cs.y2) / 2 });
+          nodes.push({ x: cs.x2, y: cs.y2 });
+        });
+        const targetIdx = nodes.length;
+        nodes.push({ x: lnk.target.x, y: lnk.target.y });
+
+        const nNodes = nodes.length;
+        const dist = Array(nNodes).fill(Infinity);
+        const prev = Array(nNodes).fill(-1);
+        const used = Array(nNodes).fill(false);
+        dist[0] = 0;
+
+        for (let iter = 0; iter < nNodes; iter++) {
+          let u = -1;
+          let best = Infinity;
+          for (let i = 0; i < nNodes; i++) {
+            if (!used[i] && dist[i] < best) {
+              best = dist[i];
+              u = i;
+            }
+          }
+          if (u === -1 || u === targetIdx) break;
+          used[u] = true;
+
+          for (let v = 0; v < nNodes; v++) {
+            if (used[v] || u === v) continue;
+            const d = Math.hypot(nodes[v].x - nodes[u].x, nodes[v].y - nodes[u].y);
+            const maxStep = u === 0 || v === targetIdx ? toolDiameter * 4.5 : toolDiameter * 3.2;
+            if (d <= maxStep && dist[u] + d < dist[v]) {
+              dist[v] = dist[u] + d;
+              prev[v] = u;
+            }
+          }
+        }
+
+        const dijkstraPathDist = dist[targetIdx];
+        if (Number.isFinite(dijkstraPathDist) && dijkstraPathDist + 0.05 < lnk.baselineDist) {
+          const waypoints = [];
+          let curr = targetIdx;
+          while (curr !== -1) {
+            waypoints.unshift(nodes[curr]);
+            curr = prev[curr];
+          }
+          dijkstraLinkCount++;
+          optimizedLinkingDist += dijkstraPathDist;
+          localLinkResults.push({
+            ...lnk,
+            method: 'Constraint-Based Dijkstra',
+            optimizedDist: dijkstraPathDist,
+            saving: lnk.baselineDist - dijkstraPathDist,
+            waypoints
+          });
+        } else {
+          retainedLinkCount++;
+          optimizedLinkingDist += lnk.baselineDist;
+          localLinkResults.push({
+            ...lnk,
+            method: 'Retained (Original Retract)',
+            optimizedDist: lnk.baselineDist,
+            saving: 0,
+            waypoints: [
+              { x: lnk.source.x, y: lnk.source.y },
+              { x: lnk.target.x, y: lnk.target.y }
+            ]
+          });
+        }
+      }
+    });
+  });
+
+  const baselineTotalNonCutting = baselineBetweenRegionsDist + baselineLinkingDist;
+  const combinedTotalNonCutting = optimizedBetweenRegionsDist + optimizedLinkingDist;
+  const totalSaving = Math.max(0, baselineTotalNonCutting - combinedTotalNonCutting);
+  const totalReductionPct =
+    baselineTotalNonCutting > 0 ? (totalSaving / baselineTotalNonCutting) * 100 : 0;
+
+  // Build ordered timeline for 0-100% scrubber playback
+  const optimizedTimeline = [];
+  optimizedOrder.forEach((regIdx, stepIdx) => {
+    const reg = regions[regIdx];
+    if (stepIdx > 0) {
+      const prevReg = regions[optimizedOrder[stepIdx - 1]];
+      optimizedTimeline.push({
+        type: 'between',
+        pts: [prevReg.exitPoint, reg.entryPoint]
+      });
+    }
+
+    let localLinkCursor = 0;
+    let inNonCutting = false;
+    reg.segments.forEach((s) => {
+      if (s.isCutting) {
+        inNonCutting = false;
+        optimizedTimeline.push({
+          type: 'cutting',
+          pts: [{ x: s.x1, y: s.y1 }, ...s.polyPoints]
+        });
+      } else if (!inNonCutting) {
+        inNonCutting = true;
+        const linkRes = localLinkResults.find(
+          (lr) => lr.id === `${reg.id}-${localLinkCursor + 1}`
+        );
+        localLinkCursor++;
+        if (linkRes) {
+          optimizedTimeline.push({
+            type: 'linking',
+            pts: linkRes.waypoints
+          });
+        }
+      }
+    });
+  });
+
+  // Reconstruct valid NC G-code respecting active machine limits & Safe Height
+  const f = (v) => v.toFixed(3);
+  const cappedS =
+    spindleValues.length > 0
+      ? Math.min(Number(machine.spindleMax), Math.max(Number(machine.spindleMin), spindleValues[0]))
+      : Math.min(Number(machine.spindleMax), 4000);
+
+  const capFeed = (val) => Math.min(Number(machine.maxCutFeed), val);
+  const capPlunge = (val) => Math.min(Number(machine.maxPlungeFeed), val);
+
+  const outNC = [
+    '%',
+    'O05228 (NC_CODE_OPTIMIZER_OUTPUT)',
+    `(MACHINE: ${machine.name} | TOOL D=${toolDiameter.toFixed(2)} MM)`,
+    'N10 G90 G17 G21',
+    'N20 G53 G0 Z0.',
+    'N25 T7 M6',
+    `N30 S${cappedS} M3`,
+    'N35 G54',
+    'N40 G17 G90'
+  ];
+
+  let ln = 45;
+  optimizedOrder.forEach((regIdx) => {
+    const reg = regions[regIdx];
+    outNC.push(`(--- CUTTING REGION ${reg.id} | DEPTH Z=${f(reg.depthZ)} ---)`);
+    outNC.push(`N${ln} G1 X${f(reg.entryPoint.x)} Y${f(reg.entryPoint.y)} F${capFeed(1200).toFixed(0)}.`);
+    ln += 5;
+    outNC.push(`N${ln} G0 Z${f(globalClearanceZ)}`);
+    ln += 5;
+    outNC.push(`N${ln} G1 Z${f(reg.depthZ)} F${capPlunge(30).toFixed(0)}.`);
+    ln += 5;
+
+    let localLinkCursor = 0;
+    let inNonCuttingBlock = false;
+
+    reg.segments.forEach((s) => {
+      if (s.isCutting) {
+        inNonCuttingBlock = false;
+        const safeF = capFeed(s.feed).toFixed(0);
+        if (s.mode === 'G2' || s.mode === 'G3') {
+          if (s.r !== null) {
+            outNC.push(`N${ln} ${s.mode} X${f(s.x2)} Y${f(s.y2)} R${f(s.r)} F${safeF}.`);
+          } else {
+            outNC.push(`N${ln} ${s.mode} X${f(s.x2)} Y${f(s.y2)} I${f(s.i)} J${f(s.j)} F${safeF}.`);
+          }
+        } else {
+          outNC.push(`N${ln} G1 X${f(s.x2)} Y${f(s.y2)} Z${f(s.z2)} F${safeF}.`);
+        }
+        ln += 5;
+      } else if (!inNonCuttingBlock) {
+        inNonCuttingBlock = true;
+        const linkRes = localLinkResults.find(
+          (lr) => lr.id === `${reg.id}-${localLinkCursor + 1}`
+        );
+        localLinkCursor++;
+
+        if (
+          linkRes &&
+          (linkRes.method === 'Direct Linking' || linkRes.method === 'Constraint-Based Dijkstra')
+        ) {
+          outNC.push(`(${linkRes.method.toUpperCase()} - SAVED ${f(linkRes.saving)} MM)`);
+          for (let w = 1; w < linkRes.waypoints.length; w++) {
+            const wp = linkRes.waypoints[w];
+            outNC.push(`N${ln} G1 X${f(wp.x)} Y${f(wp.y)} F${capFeed(200).toFixed(0)}.`);
+            ln += 5;
+          }
+        } else if (linkRes) {
+          linkRes.segments.forEach((origSeg) => {
+            outNC.push(
+              `N${ln} ${origSeg.mode} X${f(origSeg.x2)} Y${f(origSeg.y2)} Z${f(origSeg.z2)} F${capFeed(origSeg.feed).toFixed(0)}.`
+            );
+            ln += 5;
+          });
+        }
+      }
+    });
+
+    outNC.push(`N${ln} G0 Z${f(globalClearanceZ)}`);
+    ln += 5;
+  });
+
+  outNC.push(`N${ln} M5`);
+  outNC.push(`N${ln + 5} G53 G0 Z0.`);
+  outNC.push(`N${ln + 10} M30`);
+  outNC.push('%');
+
+  // Compute exact workpiece bounds
+  const allX = [];
+  const allY = [];
+  segments.forEach((s) => {
+    allX.push(s.x1);
+    allY.push(s.y1);
+    s.polyPoints.forEach((pt) => {
+      allX.push(pt.x);
+      allY.push(pt.y);
+    });
+  });
+
+  const bounds = {
+    minX: Math.min(...allX),
+    maxX: Math.max(...allX),
+    minY: Math.min(...allY),
+    maxY: Math.max(...allY),
+    minZ,
+    maxZ
+  };
+
+  // Validate against active Machine Profile Limits
+  const warnings = [];
+  const spanX = bounds.maxX - bounds.minX;
+  const spanY = bounds.maxY - bounds.minY;
+  const spanZ = Math.abs(bounds.maxZ - bounds.minZ);
+
+  if (spanX > Number(machine.xTravel)) {
+    warnings.push(
+      `Part X span (${spanX.toFixed(1)} mm) exceeds ${machine.name} X travel (${machine.xTravel} mm).`
+    );
+  }
+  if (spanY > Number(machine.yTravel)) {
+    warnings.push(
+      `Part Y span (${spanY.toFixed(1)} mm) exceeds ${machine.name} Y travel (${machine.yTravel} mm).`
+    );
+  }
+  if (spanZ > Number(machine.zTravel)) {
+    warnings.push(
+      `Part Z travel (${spanZ.toFixed(1)} mm) exceeds ${machine.name} Z travel (${machine.zTravel} mm).`
+    );
+  }
+  if (toolDiameter > Number(machine.maxShank)) {
+    warnings.push(
+      `Tool diameter (${toolDiameter} mm) exceeds collet max shank (${machine.maxShank} mm).`
+    );
+  }
+  if (maxProgrammedFeed > Number(machine.maxCutFeed)) {
+    warnings.push(
+      `Programmed feedrate (${maxProgrammedFeed.toFixed(0)} mm/min) exceeds machine cap (${machine.maxCutFeed} mm/min) and was capped in output.`
+    );
+  }
+  if (maxProgrammedPlunge > Number(machine.maxPlungeFeed)) {
+    warnings.push(
+      `Programmed plunge feed (${maxProgrammedPlunge.toFixed(0)} mm/min) exceeds plunge limit (${machine.maxPlungeFeed} mm/min).`
+    );
+  }
+  if (spindleValues.some((s) => s > Number(machine.spindleMax))) {
+    warnings.push(
+      `Programmed spindle speed exceeds ${machine.spindleMax} rpm and was capped in output.`
+    );
+  }
+  if (spindleValues.some((s) => s > 0 && s < Number(machine.spindleMin))) {
+    warnings.push(
+      `Programmed spindle speed is below ${machine.spindleMin} rpm minimum.`
+    );
+  }
+
+  return {
+    counts: {
+      cuttingSegments: segments.filter((s) => s.isCutting).length,
+      cuttingRegions: regions.length,
+      betweenRegionsEvents: Math.max(0, regions.length - 1),
+      linkingEvents: totalLinkingEvents,
+      directLinksAccepted: directLinkCount,
+      dijkstraLinksAccepted: dijkstraLinkCount,
+      originalRetractsRetained: retainedLinkCount
+    },
+    metrics: {
+      programmedCuttingDist: totalProgrammedCuttingDist,
+      baselineTotalNonCutting,
+      combinedTotalNonCutting,
+      totalSaving,
+      totalReductionPct,
+      baselineBetweenRegionsDist,
+      optimizedBetweenRegionsDist,
+      baselineLinkingDist,
+      optimizedLinkingDist
+    },
+    warnings,
+    regions,
+    optimizedOrder,
+    betweenRegionMovesBaseline,
+    betweenRegionMovesOptimized,
+    localLinkResults,
+    optimizedTimeline,
+    bounds,
+    optimizedNCContent: outNC.join('\r\n')
+  };
+}
+
+// ============================================================================
+// DYNAMIC ANALYSIS TEMPLATE MAPPER
+// ============================================================================
+function buildDynamicMetricRows(metricLabels, result) {
+  if (!result) return [];
+  const labels =
+    Array.isArray(metricLabels) && metricLabels.length > 0
+      ? metricLabels
+      : [
+          'Total Non-Cutting Travel (mm)',
+          'Tool Travel Between Cutting Regions (mm)',
+          'Toolpath Linking Movements (mm)'
+        ];
+
+  return labels.map((label) => {
+    const lower = label.toLowerCase();
+
+    if (lower.includes('between') && (lower.includes('region') || lower.includes('travel'))) {
+      const base = result.metrics.baselineBetweenRegionsDist;
+      const opt = result.metrics.optimizedBetweenRegionsDist;
+      const diff = base - opt;
+      const pct = base > 0 ? (diff / base) * 100 : 0;
+      return {
+        label,
+        baseline: `${base.toFixed(3)} mm`,
+        optimized: `${opt.toFixed(3)} mm`,
+        delta: `${diff >= 0 ? '-' : '+'}${Math.abs(diff).toFixed(3)} mm (${pct.toFixed(2)}%)`,
+        isImproved: diff > 0.001
+      };
+    }
+
+    if (lower.includes('linking')) {
+      const base = result.metrics.baselineLinkingDist;
+      const opt = result.metrics.optimizedLinkingDist;
+      const diff = base - opt;
+      const pct = base > 0 ? (diff / base) * 100 : 0;
+      return {
+        label,
+        baseline: `${base.toFixed(3)} mm`,
+        optimized: `${opt.toFixed(3)} mm`,
+        delta: `${diff >= 0 ? '-' : '+'}${Math.abs(diff).toFixed(3)} mm (${pct.toFixed(2)}%)`,
+        isImproved: diff > 0.001
+      };
+    }
+
+    if (lower.includes('reduction') && lower.includes('%')) {
+      return {
+        label,
+        baseline: '0.00%',
+        optimized: `${result.metrics.totalReductionPct.toFixed(2)}%`,
+        delta: `-${result.metrics.totalSaving.toFixed(3)} mm saved`,
+        isImproved: result.metrics.totalReductionPct > 0
+      };
+    }
+
+    if (lower.includes('segment')) {
+      return {
+        label,
+        baseline: `${result.counts.cuttingSegments}`,
+        optimized: `${result.counts.cuttingSegments}`,
+        delta: '100% Preserved',
+        isImproved: false
+      };
+    }
+
+    if (lower.includes('region') && !lower.includes('travel') && !lower.includes('between')) {
+      return {
+        label,
+        baseline: `${result.counts.cuttingRegions}`,
+        optimized: `${result.counts.cuttingRegions}`,
+        delta: 'All Visited (Open-Path)',
+        isImproved: false
+      };
+    }
+
+    if (lower.includes('cutting') && !lower.includes('non-cutting') && lower.includes('mm')) {
+      return {
+        label,
+        baseline: `${result.metrics.programmedCuttingDist.toFixed(3)} mm`,
+        optimized: `${result.metrics.programmedCuttingDist.toFixed(3)} mm`,
+        delta: '0.000 mm (Preserved)',
+        isImproved: false
+      };
+    }
+
+    const base = result.metrics.baselineTotalNonCutting;
+    const opt = result.metrics.combinedTotalNonCutting;
+    const diff = base - opt;
+    const pct = base > 0 ? (diff / base) * 100 : 0;
+    return {
+      label,
+      baseline: `${base.toFixed(3)} mm`,
+      optimized: `${opt.toFixed(3)} mm`,
+      delta: `${diff >= 0 ? '-' : '+'}${Math.abs(diff).toFixed(3)} mm (${pct.toFixed(2)}%)`,
+      isImproved: diff > 0.001
+    };
+  });
+}
+
+// ============================================================================
+// PRE-POPULATED CATALOG OPTIMIZERS & ACCOUNTS
+// ============================================================================
+const INITIAL_OPTIMIZERS = [
+  {
+    id: 'opt-two-stage-framework',
+    name: 'Two-Stage NC-Based Non-Cutting Optimizer',
+    authorName: 'Farrel Maisoon Maulana',
+    authorEmail: 'farrel.maulana@cnc-research.id',
+    logoVariant: 'two-stage',
+    logoUrl: '',
+    geometrySpec: 'Asymmetric multi-pocket geometry (2D contour-parallel pocket milling)',
+    optimizationCapability:
+      'Optimizes Tool Travel Between Cutting Regions using Open-Path ATSP (OR-Tools) and Toolpath Linking Movements using Direct Linking and Constraint-Based Dijkstra while preserving programmed cutting segments',
+    analysisMetrics: [
+      'Total Non-Cutting Travel (mm)',
+      'Tool Travel Between Cutting Regions (mm)',
+      'Toolpath Linking Movements (mm)',
+      'Cutting Segments',
+      'Cutting Regions'
+    ],
+    sampleKey: 'valvebody',
+    sampleFileName: 'Lower_Valve_Body_Asymmetric.nc',
+    packageFileName: 'TwoStage_NC_Framework_v3.0.zip',
+    createdAt: '2026-12-01'
+  },
+  {
+    id: 'opt-open-path-atsp-sequencer',
+    name: 'Open-Path ATSP Region Sequencer',
+    authorName: 'Farrel Maisoon Maulana',
+    authorEmail: 'farrel.maulana@cnc-research.id',
+    logoVariant: 'atsp-sequencer',
+    logoUrl: '',
+    geometrySpec: 'Multi-pocket and multi-island 2D milling operations with disjoint regions',
+    optimizationCapability:
+      'Reorders cutting region visit sequences via directed Euclidean exit-to-entry cost matrix without returning to the initial region',
+    analysisMetrics: [
+      'Tool Travel Between Cutting Regions (mm)',
+      'Total Non-Cutting Travel (mm)',
+      'Non-Cutting Reduction (%)',
+      'Cutting Regions'
+    ],
+    sampleKey: 'fourpocket',
+    sampleFileName: 'Four_Pocket_Manifold_Haas.nc',
+    packageFileName: 'OpenPath_ATSP_Sequencer_v1.4.zip',
+    createdAt: '2026-11-28'
+  }
+];
+
+const INITIAL_ACCOUNTS = [
+  {
+    uid: 'admin-01',
+    name: 'System Administrator',
+    email: 'admin@nccodeoptimizer.org',
+    institution: 'CNC Manufacturing Systems Lab',
+    role: 'admin',
+    status: 'active',
+    authProvider: 'Google OAuth'
+  },
+  {
+    uid: 'author-01',
+    name: 'Farrel Maisoon Maulana',
+    email: 'farrel.maulana@cnc-research.id',
+    institution: 'Mechanical Engineering — CNC Toolpath Research',
+    role: 'author',
+    status: 'active',
+    authProvider: 'Google OAuth'
+  },
+  {
+    uid: 'user-01',
+    name: 'Budi Santoso',
+    email: 'budi.cnc@workshop.id',
+    institution: 'Haas VF-2 Production Cell',
+    role: 'user',
+    status: 'active',
+    authProvider: 'Email/Password'
+  }
+];
+
+const CAPABILITY_EXAMPLES = [
+  'Optimizes Tool Travel Between Cutting Regions using Open-Path ATSP and Toolpath Linking Movements using Direct Linking and Constraint-Based Dijkstra while preserving programmed cutting segments',
+  'Reorders cutting region visit sequences via directed Euclidean exit-to-entry cost matrix without returning to the initial region',
+  'Minimizes G0 rapid air-time and Z-retract transitions across multi-island contour loops'
+];
+
+const GEOMETRY_EXAMPLES = [
+  'Asymmetric multi-pocket geometry (2D contour-parallel pocket milling)',
+  'Multi-pocket and multi-island 2D milling operations with disjoint regions',
+  'High-density array and multi-region pocket plates'
+];
+
+const METRIC_TEMPLATE_PRESETS = [
+  {
+    label: 'Two-Stage Research Template',
+    value:
+      'Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm), Cutting Segments, Cutting Regions'
+  },
+  {
+    label: 'Open-Path ATSP Template',
+    value:
+      'Tool Travel Between Cutting Regions (mm), Total Non-Cutting Travel (mm), Non-Cutting Reduction (%), Cutting Regions'
+  },
+  {
+    label: 'Minimal Distance Template',
+    value: 'Total Non-Cutting Travel (mm), Programmed Cutting Distance (mm), Non-Cutting Reduction (%)'
+  }
+];
+
+// ============================================================================
+// GOOGLE BRAND G ICON
+// ============================================================================
+function GoogleIcon() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
+}
+
+// ============================================================================
+// "YOUR MACHINE" MODAL DIALOG
+// ============================================================================
+function YourMachineModal({ isOpen, onClose, activeMachine, onSaveMachine }) {
+  const [draft, setDraft] = useState(activeMachine);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDraft(activeMachine);
+    }
+  }, [isOpen, activeMachine]);
+
+  if (!isOpen) return null;
+
+  const handlePresetChange = (presetId) => {
+    const found = MACHINE_PRESETS.find((p) => p.id === presetId);
+    if (!found) return;
+    if (found.id === 'custom-machine') {
+      setDraft({
+        ...draft,
+        id: 'custom-machine',
+        name: draft.isCustom ? draft.name : 'Custom CNC Machine',
+        description: found.description,
+        isCustom: true
+      });
+    } else {
+      setDraft({ ...found });
+    }
+  };
+
+  const updateField = (key, val) => {
+    setDraft((prev) => ({
+      ...prev,
+      [key]: val
+    }));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSaveMachine(draft);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div className="bg-white border border-[#D8DEE6] rounded-[6px] max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="px-6 pt-5 pb-4 border-b border-[#E2E8F0] flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-[#0F172A]">Your machine</h2>
+            <p className="text-xs text-[#475569] mt-1 leading-relaxed">
+              These numbers set the defaults, the limits and the warnings everywhere on this site. They are saved in this browser only.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-[#64748B] hover:text-[#0F172A] rounded"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-4 space-y-5 text-xs">
+          <div className="space-y-2">
+            <label className="block font-medium text-[#0F172A]">Start from</label>
+            <select
+              value={draft.id || 'haas-vf2'}
+              onChange={(e) => handlePresetChange(e.target.value)}
+              className="w-full px-3 py-2 text-xs sm:text-sm border border-[#1D4ED8] rounded-[6px] bg-white text-[#0F172A] focus:outline-none"
+            >
+              {MACHINE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11.5px] text-[#475569] leading-relaxed">
+              {draft.description}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-medium text-[#0F172A]">Name</label>
+            <input
+              type="text"
+              required
+              value={draft.name}
+              onChange={(e) => updateField('name', e.target.value)}
+              className="w-full px-3 py-2 text-xs sm:text-sm border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+            />
+          </div>
+
+          <div className="space-y-3 pt-1">
+            <div className="text-[11px] font-bold tracking-wider uppercase text-[#475569]">
+              WORK ENVELOPE
+            </div>
+
+            {[
+              { label: 'X travel', key: 'xTravel', unit: 'mm' },
+              { label: 'Y travel', key: 'yTravel', unit: 'mm' },
+              { label: 'Z travel', key: 'zTravel', unit: 'mm' }
+            ].map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-4">
+                <label className="text-[#0F172A] font-medium">{item.label}</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    required
+                    value={draft[item.key]}
+                    onChange={(e) => updateField(item.key, Number(e.target.value))}
+                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  <span className="w-12 text-[#475569]">{item.unit}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3.5 pt-2 border-t border-[#E2E8F0]">
+            <div className="text-[11px] font-bold tracking-wider uppercase text-[#475569]">
+              LIMITS
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-4">
+                <label className="text-[#0F172A] font-medium">Fastest cutting feed</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    required
+                    value={draft.maxCutFeed}
+                    onChange={(e) => updateField('maxCutFeed', Number(e.target.value))}
+                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  <span className="w-12 text-[#475569]">mm/min</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#64748B] mt-0.5">Every feed is capped here.</p>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <label className="text-[#0F172A] font-medium">Fastest plunge</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  min="1"
+                  required
+                  value={draft.maxPlungeFeed}
+                  onChange={(e) => updateField('maxPlungeFeed', Number(e.target.value))}
+                  className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+                <span className="w-12 text-[#475569]">mm/min</span>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-4">
+                <label className="text-[#0F172A] font-medium">Rapid rate</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    required
+                    value={draft.rapidRate}
+                    onChange={(e) => updateField('rapidRate', Number(e.target.value))}
+                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  <span className="w-12 text-[#475569]">mm/min</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#64748B] mt-0.5">
+                Only used for the time estimate (controller rapid parameters set the real one).
+              </p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-4">
+                <label className="text-[#0F172A] font-medium">Spindle maximum</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    required
+                    value={draft.spindleMax}
+                    onChange={(e) => updateField('spindleMax', Number(e.target.value))}
+                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  <span className="w-12 text-[#475569]">rpm</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#64748B] mt-0.5">
+                The S word is capped here.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <label className="text-[#0F172A] font-medium">Spindle minimum</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  required
+                  value={draft.spindleMin}
+                  onChange={(e) => updateField('spindleMin', Number(e.target.value))}
+                  className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+                <span className="w-12 text-[#475569]">rpm</span>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-4">
+                <label className="text-[#0F172A] font-medium">Safe height above the stock</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.5"
+                    required
+                    value={draft.safeHeight}
+                    onChange={(e) => updateField('safeHeight', Number(e.target.value))}
+                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                  <span className="w-12 text-[#475569]">mm</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#64748B] mt-0.5">
+                All sideways rapids happen here. Raise it to clear clamps.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <label className="text-[#0F172A] font-medium">Largest shank the collet holds</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.5"
+                  required
+                  value={draft.maxShank}
+                  onChange={(e) => updateField('maxShank', Number(e.target.value))}
+                  className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
+                />
+                <span className="w-12 text-[#475569]">mm</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#E2E8F0]">
+            <label className="block font-medium text-[#0F172A]">When a job needs another bit</label>
+            <select
+              value={draft.toolChangePolicy}
+              onChange={(e) => updateField('toolChangePolicy', e.target.value)}
+              className="w-full px-3 py-2 text-xs sm:text-sm border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+            >
+              <option value="Automatic tool changer (M6)">Automatic tool changer (M6)</option>
+              <option value="One file per bit (recommended)">One file per bit (recommended)</option>
+              <option value="Pause for manual tool change (M0)">Pause for manual tool change (M0)</option>
+            </select>
+          </div>
+
+          <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs sm:text-sm font-medium rounded-[6px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px]"
+            >
+              Save machine
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// INTERACTIVE 2D CAD BACKPLOT CANVAS COMPONENT
+// ============================================================================
+function ToolpathBackplotCanvas({
+  result,
+  machine,
+  viewMode,
+  showCutting,
+  showNonCutting,
+  showMachineEnvelope,
+  progressPct
+}) {
+  const canvasRef = useRef(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [cursorCoord, setCursorCoord] = useState({ x: 0, y: 0 });
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [result, showMachineEnvelope]);
+
+  const activeBounds = useMemo(() => {
+    if (!result) return { minX: -100, maxX: 100, minY: -100, maxY: 100 };
+    if (!showMachineEnvelope || !machine) return result.bounds;
+    const halfX = Number(machine.xTravel) / 2;
+    const halfY = Number(machine.yTravel) / 2;
+    return {
+      minX: Math.min(result.bounds.minX, -halfX),
+      maxX: Math.max(result.bounds.maxX, halfX),
+      minY: Math.min(result.bounds.minY, -halfY),
+      maxY: Math.max(result.bounds.maxY, halfY)
+    };
+  }, [result, showMachineEnvelope, machine]);
+
+  const toScreen = (wx, wy, width, height) => {
+    const { minX, maxX, minY, maxY } = activeBounds;
+    const spanX = Math.max(10, maxX - minX);
+    const spanY = Math.max(10, maxY - minY);
+    const pad = 42;
+    const baseScale = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY);
+    const scale = baseScale * zoom;
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    return {
+      sx: width / 2 + (wx - midX) * scale + pan.x,
+      sy: height / 2 - (wy - midY) * scale + pan.y
+    };
+  };
+
+  const toWorld = (sx, sy, width, height) => {
+    const { minX, maxX, minY, maxY } = activeBounds;
+    const spanX = Math.max(10, maxX - minX);
+    const spanY = Math.max(10, maxY - minY);
+    const pad = 42;
+    const baseScale = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY);
+    const scale = baseScale * zoom;
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    return {
+      wx: (sx - width / 2 - pan.x) / scale + midX,
+      wy: -(sy - height / 2 - pan.y) / scale + midY
+    };
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !result) return;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    const w = rect.width;
+    const h = rect.height;
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 0.7;
+    const step = 24;
+    for (let gx = pan.x % step; gx < w; gx += step) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, h);
+      ctx.stroke();
+    }
+    for (let gy = pan.y % step; gy < h; gy += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(w, gy);
+      ctx.stroke();
+    }
+
+    if (showMachineEnvelope && machine) {
+      const halfX = Number(machine.xTravel) / 2;
+      const halfY = Number(machine.yTravel) / 2;
+      const topLeft = toScreen(-halfX, halfY, w, h);
+      const botRight = toScreen(halfX, -halfY, w, h);
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(
+        topLeft.sx,
+        topLeft.sy,
+        botRight.sx - topLeft.sx,
+        botRight.sy - topLeft.sy
+      );
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#B45309';
+      ctx.font = '10px monospace';
+      ctx.fillText(
+        `${machine.name} Travel (${machine.xTravel}×${machine.yTravel} mm)`,
+        topLeft.sx + 6,
+        topLeft.sy + 13
+      );
+    }
+
+    const origin = toScreen(0, 0, w, h);
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(origin.sx - 10, origin.sy);
+    ctx.lineTo(origin.sx + 10, origin.sy);
+    ctx.moveTo(origin.sx, origin.sy - 10);
+    ctx.lineTo(origin.sx, origin.sy + 10);
+    ctx.stroke();
+
+    if (showCutting) {
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 1.4;
+      result.regions.forEach((reg) => {
+        reg.segments
+          .filter((s) => s.isCutting)
+          .forEach((s) => {
+            const pStart = toScreen(s.x1, s.y1, w, h);
+            ctx.beginPath();
+            ctx.moveTo(pStart.sx, pStart.sy);
+            s.polyPoints.forEach((pt) => {
+              const pNext = toScreen(pt.x, pt.y, w, h);
+              ctx.lineTo(pNext.sx, pNext.sy);
+            });
+            ctx.stroke();
+          });
+      });
+    }
+
+    if (showNonCutting) {
+      if (viewMode === 'baseline' || viewMode === 'overlay') {
+        ctx.strokeStyle = viewMode === 'overlay' ? 'rgba(220, 38, 38, 0.42)' : '#DC2626';
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([5, 4]);
+        result.betweenRegionMovesBaseline.forEach((mv) => {
+          const p1 = toScreen(mv.x1, mv.y1, w, h);
+          const p2 = toScreen(mv.x2, mv.y2, w, h);
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.stroke();
+        });
+        ctx.setLineDash([]);
+      }
+
+      if (viewMode === 'optimized' || viewMode === 'overlay') {
+        ctx.strokeStyle = '#1D4ED8';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([6, 3]);
+        result.betweenRegionMovesOptimized.forEach((mv) => {
+          const p1 = toScreen(mv.x1, mv.y1, w, h);
+          const p2 = toScreen(mv.x2, mv.y2, w, h);
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.stroke();
+
+          const mx = (p1.sx + p2.sx) / 2;
+          const my = (p1.sy + p2.sy) / 2;
+          const ang = Math.atan2(p2.sy - p1.sy, p2.sx - p1.sx);
+          ctx.save();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#1D4ED8';
+          ctx.translate(mx, my);
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.moveTo(5, 0);
+          ctx.lineTo(-4, -3);
+          ctx.lineTo(-4, 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
+        ctx.setLineDash([]);
+      }
+
+      result.localLinkResults.forEach((lnk) => {
+        if (viewMode === 'baseline' || viewMode === 'overlay') {
+          const p1 = toScreen(lnk.source.x, lnk.source.y, w, h);
+          const p2 = toScreen(lnk.target.x, lnk.target.y, w, h);
+          ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        if (
+          (viewMode === 'optimized' || viewMode === 'overlay') &&
+          (lnk.method === 'Direct Linking' || lnk.method === 'Constraint-Based Dijkstra')
+        ) {
+          ctx.strokeStyle = '#15803D';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          lnk.waypoints.forEach((wp, idx) => {
+            const pt = toScreen(wp.x, wp.y, w, h);
+            if (idx === 0) ctx.moveTo(pt.sx, pt.sy);
+            else ctx.lineTo(pt.sx, pt.sy);
+          });
+          ctx.stroke();
+        }
+      });
+    }
+
+    const seq =
+      viewMode === 'baseline'
+        ? result.regions.map((_, idx) => idx)
+        : result.optimizedOrder;
+
+    seq.forEach((regIdx, stepIdx) => {
+      const reg = result.regions[regIdx];
+      const entryPt = toScreen(reg.entryPoint.x, reg.entryPoint.y, w, h);
+      const exitPt = toScreen(reg.exitPoint.x, reg.exitPoint.y, w, h);
+
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(exitPt.sx - 2.5, exitPt.sy - 2.5, 5, 5);
+
+      ctx.fillStyle = viewMode === 'baseline' ? '#475569' : '#0F172A';
+      ctx.beginPath();
+      ctx.arc(entryPt.sx, entryPt.sy, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 8.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(stepIdx + 1), entryPt.sx, entryPt.sy);
+    });
+
+    if (result.optimizedTimeline && result.optimizedTimeline.length > 0) {
+      const totalItems = result.optimizedTimeline.length;
+      const targetIdx = Math.min(
+        totalItems - 1,
+        Math.max(0, Math.floor((progressPct / 100) * (totalItems - 1)))
+      );
+      const item = result.optimizedTimeline[targetIdx];
+      const pt = item.pts[item.pts.length - 1];
+      const sc = toScreen(pt.x, pt.y, w, h);
+
+      ctx.strokeStyle = '#1D4ED8';
+      ctx.lineWidth = 2;
+      ctx.fillStyle = 'rgba(29, 78, 216, 0.2)';
+      ctx.beginPath();
+      ctx.arc(sc.sx, sc.sy, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#1D4ED8';
+      ctx.beginPath();
+      ctx.arc(sc.sx, sc.sy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, [
+    result,
+    machine,
+    activeBounds,
+    viewMode,
+    showCutting,
+    showNonCutting,
+    showMachineEnvelope,
+    progressPct,
+    zoom,
+    pan
+  ]);
+
+  const handleWheel = (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    setZoom((z) => Math.max(0.35, Math.min(8, +(z * factor).toFixed(3))));
+  };
+
+  const handleMouseMove = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const { wx, wy } = toWorld(sx, sy, rect.width, rect.height);
+    setCursorCoord({ x: wx, y: wy });
+
+    if (isDragging) {
+      setPan({
+        x: e.clientX - dragStart.x,
+        y: e.clientY - dragStart.y
+      });
+    }
+  };
+
+  const partWidth = result ? (result.bounds.maxX - result.bounds.minX).toFixed(2) : '0.00';
+  const partHeight = result ? (result.bounds.maxY - result.bounds.minY).toFixed(2) : '0.00';
+  const partZ = result ? result.bounds.minZ.toFixed(2) : '0.00';
+
+  return (
+    <div className="relative w-full h-[420px] border border-[#D8DEE6] rounded-[6px] overflow-hidden bg-[#F8FAFC] select-none">
+      <canvas
+        ref={canvasRef}
+        onWheel={handleWheel}
+        onMouseDown={(e) => {
+          setIsDragging(true);
+          setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+        }}
+        onMouseUp={() => setIsDragging(false)}
+        onMouseLeave={() => setIsDragging(false)}
+        onMouseMove={handleMouseMove}
+        className="w-full h-full cursor-crosshair block"
+      />
+
+      <div className="absolute top-3 left-3 bg-white/95 border border-[#D8DEE6] rounded-[6px] px-3 py-2 text-[11px] text-[#334155] space-y-1">
+        <div className="flex items-center gap-2">
+          <span className="inline-block w-4 h-[2px] bg-[#1E293B]" />
+          <span>Cutting Path (G1/G2/G3)</span>
+        </div>
+        {(viewMode === 'optimized' || viewMode === 'overlay') && (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-4 h-[2px] border-t-2 border-dashed border-[#1D4ED8]" />
+              <span>Optimized Region Travel (Open-Path ATSP)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-4 h-[2.5px] bg-[#15803D]" />
+              <span>Optimized Linking Moves (Direct / Dijkstra)</span>
+            </div>
+          </>
+        )}
+        {(viewMode === 'baseline' || viewMode === 'overlay') && (
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-4 h-[2px] border-t-2 border-dashed border-[#DC2626]" />
+            <span>Baseline CAM Non-Cutting Moves</span>
+          </div>
+        )}
+      </div>
+
+      <div className="absolute top-3 right-3 flex items-center gap-1 bg-white border border-[#D8DEE6] rounded-[6px] p-1">
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(8, +(z * 1.25).toFixed(2)))}
+          className="p-1.5 text-[#334155] hover:bg-[#F1F5F9] rounded"
+          title="Zoom In"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(0.35, +(z / 1.25).toFixed(2)))}
+          className="p-1.5 text-[#334155] hover:bg-[#F1F5F9] rounded"
+          title="Zoom Out"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
+          className="p-1.5 text-[#334155] hover:bg-[#F1F5F9] rounded"
+          title="Fit View"
+        >
+          <Maximize2 className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#475569] bg-white/95 border border-[#D8DEE6] rounded-[4px] px-3 py-1 tabular-nums">
+        <span>
+          X: {cursorCoord.x.toFixed(3)} mm &nbsp;|&nbsp; Y: {cursorCoord.y.toFixed(3)} mm &nbsp;|&nbsp; Z min: {partZ} mm
+        </span>
+        <span>
+          Part Span: {partWidth} &times; {partHeight} mm &nbsp;|&nbsp; Zoom: {(zoom * 100).toFixed(0)}%
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MAIN APPLICATION COMPONENT: NC CODE OPTIMIZER
+// ============================================================================
+export default function App() {
+  // Navigation & Site Configuration (Defaults to uploaded /nc-logo.png, NO subtitle)
+  const [activePage, setActivePage] = useState('home'); // 'home' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile'
+  const [siteConfig, setSiteConfig] = useState({
+    siteTitle: 'NC Code Optimizer',
+    siteLogoUrl: '/nc-logo.png',
+    defaultToolDiameter: 3.0,
+    maxUploadMb: 25
+  });
+
+  // Active Machine Profile (Persisted in localStorage, defaults to Haas VF-2)
+  const [activeMachine, setActiveMachine] = useState(() => loadSavedMachine());
+  const [isMachineModalOpen, setIsMachineModalOpen] = useState(false);
+
+  // Auth & User State
+  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null); // null = Guest User
+  const [accounts, setAccounts] = useState(INITIAL_ACCOUNTS);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authTab, setAuthTab] = useState('signin'); // 'signin' | 'signup'
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authEmailInput, setAuthEmailInput] = useState('');
+  const [authPasswordInput, setAuthPasswordInput] = useState('');
+  const [authNameInput, setAuthNameInput] = useState('');
+  const [authInstInput, setAuthInstInput] = useState('');
+  const [authRoleChoice, setAuthRoleChoice] = useState('user'); // 'user' | 'author'
+  const [pendingGoogleUser, setPendingGoogleUser] = useState(null);
+
+  // Catalog Optimizers & Saved User Runs
+  const [optimizers, setOptimizers] = useState(INITIAL_OPTIMIZERS);
+  const [selectedOptimizer, setSelectedOptimizer] = useState(INITIAL_OPTIMIZERS[0]);
+  const [savedRuns, setSavedRuns] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Simplified Workspace State (ONLY NC File Upload + Tool Diameter)
+  const [ncFileName, setNcFileName] = useState('Lower_Valve_Body_Asymmetric.nc');
+  const [ncRawText, setNcRawText] = useState(() => generateValveBodySampleNC());
+  const [toolDiameter, setToolDiameter] = useState(3.0);
+  const [optResult, setOptResult] = useState(null);
+  const [optError, setOptError] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  // 2D Backplot Simulation Controls
+  const [viewMode, setViewMode] = useState('overlay');
+  const [showCutting, setShowCutting] = useState(true);
+  const [showNonCutting, setShowNonCutting] = useState(true);
+  const [showMachineEnvelope, setShowMachineEnvelope] = useState(false);
+  const [progressPct, setProgressPct] = useState(100);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  // Author Publish / Edit Form State
+  const [editingOptId, setEditingOptId] = useState(null);
+  const [formOptName, setFormOptName] = useState('');
+  const [formAuthorName, setFormAuthorName] = useState('');
+  const [formGeometrySpec, setFormGeometrySpec] = useState('');
+  const [formOptCapability, setFormOptCapability] = useState('');
+  const [formAnalysisMetricsText, setFormAnalysisMetricsText] = useState(
+    'Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm), Cutting Segments, Cutting Regions'
+  );
+  const [formPackageFile, setFormPackageFile] = useState('');
+  const [formSampleFileName, setFormSampleFileName] = useState('');
+  const [formSampleContent, setFormSampleContent] = useState('');
+  const [formLogoUrl, setFormLogoUrl] = useState('');
+
+  // Profile State
+  const [profileName, setProfileName] = useState('');
+  const [profileInstitution, setProfileInstitution] = useState('');
+
+  // Admin Settings Draft
+  const [adminTitleDraft, setAdminTitleDraft] = useState(siteConfig.siteTitle);
+  const [adminJsonDraft, setAdminJsonDraft] = useState(
+    JSON.stringify(
+      {
+        siteTitle: 'NC Code Optimizer',
+        defaultToolDiameter: 3.0,
+        maxUploadMb: 25
+      },
+      null,
+      2
+    )
+  );
+
+  // Clean Toast Banner
+  const [toast, setToast] = useState(null);
+  const notify = (type, text) => {
+    setToast({ type, text });
+    setTimeout(() => {
+      setToast((prev) => (prev && prev.text === text ? null : prev));
+    }, 4500);
+  };
+
+  // ==========================================================================
+  // MACHINE SAVE & DETECTION MEMO
+  // ==========================================================================
+  const handleSaveMachineProfile = (updatedMachine) => {
+    setActiveMachine(updatedMachine);
+    try {
+      localStorage.setItem(MACHINE_STORAGE_KEY, JSON.stringify(updatedMachine));
+    } catch (e) {}
+    runOptimizationNow(ncRawText, toolDiameter, updatedMachine);
+    notify('success', `Active machine set to "${updatedMachine.name}".`);
+  };
+
+  const detectedMachineInfo = useMemo(() => detectMachineFromNC(ncRawText), [ncRawText]);
+
+  // ==========================================================================
+  // HELPER: LOAD / SAVE USER PROFILE IN FIRESTORE
+  // ==========================================================================
+  const syncProfileToState = (profile) => {
+    setCurrentUser(profile);
+    setProfileName(profile.name || '');
+    setProfileInstitution(profile.institution || '');
+    setAccounts((prev) => {
+      const idx = prev.findIndex((a) => a.uid === profile.uid || a.email === profile.email);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = profile;
+        return next;
+      }
+      return [profile, ...prev];
+    });
+  };
+
+  const resetAuthModalState = () => {
+    setAuthError('');
+    setPendingGoogleUser(null);
+    setAuthEmailInput('');
+    setAuthPasswordInput('');
+    setAuthNameInput('');
+    setAuthInstInput('');
+    setAuthRoleChoice('user');
+  };
+
+  // ==========================================================================
+  // FIREBASE AUTH & FIRESTORE SYNC
+  // ==========================================================================
+  useEffect(() => {
+    if (!auth) return;
+    return onAuthStateChanged(auth, async (u) => {
+      if (!u || u.isAnonymous) {
+        setFirebaseUser(null);
+        setCurrentUser(null);
+        return;
+      }
+      setFirebaseUser(u);
+
+      if (db) {
+        try {
+          const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid);
+          const snap = await getDoc(userRef);
+          if (snap.exists()) {
+            const data = snap.data();
+            if (data.status === 'inactive') {
+              await signOut(auth);
+              setCurrentUser(null);
+              notify('error', 'This account has been suspended by an Administrator.');
+              return;
+            }
+            syncProfileToState({ uid: u.uid, ...data });
+          } else if ((u.email || '').toLowerCase() === ADMIN_EMAIL) {
+            const adminProfile = {
+              uid: u.uid,
+              name: u.displayName || 'System Administrator',
+              email: u.email,
+              institution: 'Platform Administration',
+              role: 'admin',
+              status: 'active',
+              authProvider: u.providerData?.[0]?.providerId || 'firebase'
+            };
+            await setDoc(userRef, adminProfile);
+            syncProfileToState(adminProfile);
+          }
+        } catch (err) {
+          console.warn('Could not fetch user profile from Firestore:', err);
+        }
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!db) return;
+    const optCol = collection(db, 'artifacts', appId, 'public', 'data', 'optimizers');
+    const unsubOpt = onSnapshot(
+      optCol,
+      (snap) => {
+        if (!snap.empty) {
+          const map = new Map();
+          INITIAL_OPTIMIZERS.forEach((o) => map.set(o.id, o));
+          snap.docs.forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
+          setOptimizers(Array.from(map.values()));
+        }
+      },
+      () => {}
+    );
+
+    const cfgDoc = doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main');
+    const unsubCfg = onSnapshot(
+      cfgDoc,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          setSiteConfig((prev) => ({
+            ...prev,
+            ...data,
+            siteLogoUrl: data.siteLogoUrl || prev.siteLogoUrl || '/nc-logo.png'
+          }));
+          if (data.siteTitle) setAdminTitleDraft(data.siteTitle);
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubOpt();
+      unsubCfg();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!db || !currentUser || currentUser.role !== 'admin') return;
+    const usersCol = collection(db, 'artifacts', appId, 'public', 'data', 'user_accounts');
+    return onSnapshot(
+      usersCol,
+      (snap) => {
+        if (!snap.empty) {
+          const map = new Map();
+          INITIAL_ACCOUNTS.forEach((a) => map.set(a.uid, a));
+          snap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
+          setAccounts(Array.from(map.values()));
+        }
+      },
+      () => {}
+    );
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!db || !firebaseUser || !currentUser) return;
+    const runsCol = collection(
+      db,
+      'artifacts',
+      appId,
+      'users',
+      firebaseUser.uid,
+      'saved_nc_runs'
+    );
+    return onSnapshot(
+      runsCol,
+      (snap) => {
+        const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        items.sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
+        setSavedRuns(items);
+      },
+      () => {}
+    );
+  }, [firebaseUser, currentUser]);
+
+  // Initial optimization execution on mount
+  useEffect(() => {
+    try {
+      const res = parseAndOptimizeNC(ncRawText, { toolDiameter, machine: activeMachine });
+      setOptResult(res);
+    } catch (err) {
+      setOptError(err.message);
+    }
+  }, []);
+
+  // Scrubber playback interval
+  useEffect(() => {
+    if (!isPlaying) return;
+    const interval = setInterval(() => {
+      setProgressPct((prev) => {
+        if (prev >= 100) {
+          setIsPlaying(false);
+          return 100;
+        }
+        return Math.min(100, prev + 2);
+      });
+    }, 60);
+    return () => clearInterval(interval);
+  }, [isPlaying]);
+
+  // ==========================================================================
+  // REAL GOOGLE & EMAIL/PASSWORD AUTH HANDLERS
+  // ==========================================================================
+  const handleGoogleLogin = async () => {
+    setAuthError('');
+    if (!auth) {
+      setAuthError(
+        'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in with Google.'
+      );
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      const gUser = cred.user;
+      const email = gUser.email || '';
+
+      if (db) {
+        const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', gUser.uid);
+        const snap = await getDoc(userRef);
+
+        if (snap.exists()) {
+          const existing = snap.data();
+          if (existing.status === 'inactive') {
+            await signOut(auth);
+            setAuthError('This account has been suspended by an Administrator.');
+            return;
+          }
+          syncProfileToState({ uid: gUser.uid, ...existing });
+          setShowAuthModal(false);
+          resetAuthModalState();
+          notify('success', `Signed in with Google as ${existing.name}.`);
+          return;
+        }
+      }
+
+      // Admin bootstrap check
+      if (email.toLowerCase() === ADMIN_EMAIL) {
+        const adminProfile = {
+          uid: gUser.uid,
+          name: gUser.displayName || 'System Administrator',
+          email,
+          institution: 'Platform Administration',
+          role: 'admin',
+          status: 'active',
+          authProvider: 'Google OAuth'
+        };
+        if (db) {
+          await setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', gUser.uid),
+            adminProfile
+          );
+        }
+        syncProfileToState(adminProfile);
+        setShowAuthModal(false);
+        resetAuthModalState();
+        notify('success', `Signed in as Administrator (${adminProfile.name}).`);
+        return;
+      }
+
+      // First-time Google user: let them choose User or Author role
+      setPendingGoogleUser({
+        uid: gUser.uid,
+        name: gUser.displayName || email.split('@')[0] || 'Google User',
+        email
+      });
+      setAuthNameInput(gUser.displayName || '');
+      setAuthRoleChoice(authTab === 'signup' ? authRoleChoice : 'user');
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCompleteGoogleSignup = async (e) => {
+    e.preventDefault();
+    if (!pendingGoogleUser) return;
+    setAuthBusy(true);
+    setAuthError('');
+
+    try {
+      const safeRole = authRoleChoice === 'author' ? 'author' : 'user';
+      const profile = {
+        uid: pendingGoogleUser.uid,
+        name: authNameInput.trim() || pendingGoogleUser.name,
+        email: pendingGoogleUser.email,
+        institution: authInstInput.trim() || '',
+        role: safeRole,
+        status: 'active',
+        authProvider: 'Google OAuth'
+      };
+
+      if (db) {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', profile.uid),
+          profile
+        );
+      }
+
+      syncProfileToState(profile);
+      setShowAuthModal(false);
+      resetAuthModalState();
+      notify(
+        'success',
+        `Account created with Google as ${safeRole === 'author' ? 'Author' : 'Regular User'}.`
+      );
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleEmailSignIn = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const email = authEmailInput.trim();
+    const password = authPasswordInput;
+
+    if (!email || !password) {
+      setAuthError('Email and password are required.');
+      return;
+    }
+    if (!auth) {
+      setAuthError(
+        'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in.'
+      );
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const u = cred.user;
+
+      let profile = null;
+      if (db) {
+        const snap = await getDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid)
+        );
+        if (snap.exists()) {
+          profile = { uid: u.uid, ...snap.data() };
+        }
+      }
+
+      if (!profile) {
+        const isDefaultAdmin = email.toLowerCase() === ADMIN_EMAIL;
+        profile = {
+          uid: u.uid,
+          name: u.displayName || email.split('@')[0],
+          email: u.email || email,
+          institution: '',
+          role: isDefaultAdmin ? 'admin' : 'user',
+          status: 'active',
+          authProvider: 'Email/Password'
+        };
+        if (db) {
+          await setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid),
+            profile
+          );
+        }
+      }
+
+      if (profile.status === 'inactive') {
+        await signOut(auth);
+        setAuthError('This account has been suspended by an Administrator.');
+        return;
+      }
+
+      syncProfileToState(profile);
+      setShowAuthModal(false);
+      resetAuthModalState();
+      notify('success', `Signed in as ${profile.name}.`);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCreateEmailAccount = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const name = authNameInput.trim();
+    const email = authEmailInput.trim();
+    const password = authPasswordInput;
+
+    if (!name || !email || !password) {
+      setAuthError('Full name, email, and password are required.');
+      return;
+    }
+    if (password.length < 6) {
+      setAuthError('Password must be at least 6 characters.');
+      return;
+    }
+    if (!auth) {
+      setAuthError(
+        'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to create an account.'
+      );
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(cred.user, { displayName: name });
+
+      const safeRole = authRoleChoice === 'author' ? 'author' : 'user';
+      const profile = {
+        uid: cred.user.uid,
+        name,
+        email,
+        institution: authInstInput.trim() || '',
+        role: safeRole,
+        status: 'active',
+        authProvider: 'Email/Password'
+      };
+
+      if (db) {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', cred.user.uid),
+          profile
+        );
+      }
+
+      syncProfileToState(profile);
+      setShowAuthModal(false);
+      resetAuthModalState();
+      notify(
+        'success',
+        `Account created as ${safeRole === 'author' ? 'Author' : 'Regular User'}.`
+      );
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  // ==========================================================================
+  // WORKSPACE EXECUTION HANDLERS
+  // ==========================================================================
+  const runOptimizationNow = (text = ncRawText, dia = toolDiameter, mach = activeMachine) => {
+    setIsProcessing(true);
+    setOptError('');
+    setTimeout(() => {
+      try {
+        const res = parseAndOptimizeNC(text, { toolDiameter: dia, machine: mach });
+        setOptResult(res);
+        setProgressPct(100);
+        setIsPlaying(false);
+      } catch (err) {
+        setOptError(err.message);
+        notify('error', err.message);
+      } finally {
+        setIsProcessing(false);
+      }
+    }, 60);
+  };
+
+  const handleUseOptimizer = (opt) => {
+    setSelectedOptimizer(opt);
+    let sampleText = ncRawText;
+    let sampleName = ncFileName;
+
+    if (opt.customSampleContent) {
+      sampleText = opt.customSampleContent;
+      sampleName = opt.sampleFileName || 'sample_geometry.nc';
+    } else if (opt.sampleKey === 'fourpocket') {
+      sampleText = generateFourPocketManifoldSampleNC();
+      sampleName = opt.sampleFileName || 'Four_Pocket_Manifold_Haas.nc';
+    } else {
+      sampleText = generateValveBodySampleNC();
+      sampleName = opt.sampleFileName || 'Lower_Valve_Body_Asymmetric.nc';
+    }
+
+    const detectedDia = extractToolDiameterFromNC(sampleText) || toolDiameter;
+    setToolDiameter(detectedDia);
+    setNcFileName(sampleName);
+    setNcRawText(sampleText);
+    runOptimizationNow(sampleText, detectedDia, activeMachine);
+    setActivePage('workspace');
+  };
+
+  const handleUploadUserNC = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = String(ev.target?.result || '');
+      const detectedDia = extractToolDiameterFromNC(content);
+      const nextDia = detectedDia || toolDiameter;
+      if (detectedDia) setToolDiameter(detectedDia);
+      setNcFileName(file.name);
+      setNcRawText(content);
+      runOptimizationNow(content, nextDia, activeMachine);
+      notify(
+        'success',
+        `Loaded "${file.name}"${detectedDia ? ` (Detected Tool D=${detectedDia} mm)` : ''}.`
+      );
+    };
+    reader.readAsText(file);
+  };
+
+  const handleDownloadNC = (content, baseName) => {
+    const outName = baseName.replace(/\.[^.]+$/, '') + '_OPTIMIZED.nc';
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = outName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveRunToAccount = async () => {
+    if (!currentUser) {
+      resetAuthModalState();
+      setAuthTab('signin');
+      setShowAuthModal(true);
+      notify('info', 'Sign in to save optimized .nc files to your account.');
+      return;
+    }
+    if (!optResult) return;
+
+    const record = {
+      id: `run-${Date.now()}`,
+      fileName: ncFileName,
+      optimizerName: selectedOptimizer?.name || 'Two-Stage NC-Based Non-Cutting Optimizer',
+      machineName: activeMachine.name,
+      baselineDist: Number(optResult.metrics.baselineTotalNonCutting.toFixed(3)),
+      optimizedDist: Number(optResult.metrics.combinedTotalNonCutting.toFixed(3)),
+      reductionPct: Number(optResult.metrics.totalReductionPct.toFixed(2)),
+      optimizedNCContent: optResult.optimizedNCContent,
+      savedAt: new Date().toLocaleString('en-US')
+    };
+
+    setSavedRuns((prev) => [record, ...prev]);
+
+    if (db && firebaseUser) {
+      try {
+        await addDoc(
+          collection(db, 'artifacts', appId, 'users', firebaseUser.uid, 'saved_nc_runs'),
+          record
+        );
+      } catch (e) {}
+    }
+    notify('success', `Saved "${record.fileName}" to your account.`);
+  };
+
+  // ==========================================================================
+  // AUTHOR PUBLISH / EDIT / DELETE HANDLERS
+  // ==========================================================================
+  const resetAuthorForm = () => {
+    setEditingOptId(null);
+    setFormOptName('');
+    setFormAuthorName(currentUser?.name || '');
+    setFormGeometrySpec('');
+    setFormOptCapability('');
+    setFormAnalysisMetricsText(
+      'Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm), Cutting Segments, Cutting Regions'
+    );
+    setFormPackageFile('');
+    setFormSampleFileName('');
+    setFormSampleContent('');
+    setFormLogoUrl('');
+  };
+
+  const startEditOptimizer = (opt) => {
+    setEditingOptId(opt.id);
+    setFormOptName(opt.name);
+    setFormAuthorName(opt.authorName);
+    setFormGeometrySpec(opt.geometrySpec);
+    setFormOptCapability(opt.optimizationCapability);
+    setFormAnalysisMetricsText(
+      (opt.analysisMetrics || []).join(', ') ||
+        'Total Non-Cutting Travel (mm), Non-Cutting Reduction (%)'
+    );
+    setFormPackageFile(opt.packageFileName || '');
+    setFormSampleFileName(opt.sampleFileName || '');
+    setFormSampleContent(opt.customSampleContent || '');
+    setFormLogoUrl(opt.logoUrl || '');
+    setActivePage('publish');
+  };
+
+  const handlePublishSubmit = async (e) => {
+    e.preventDefault();
+    if (!currentUser || (currentUser.role !== 'author' && currentUser.role !== 'admin')) {
+      notify('error', 'Only Authors or Admins can publish optimizers.');
+      return;
+    }
+    if (!formOptName.trim() || !formGeometrySpec.trim() || !formOptCapability.trim()) {
+      notify('error', 'Optimizer Name, Target Geometry Specification, and Optimization Capability are required.');
+      return;
+    }
+
+    const parsedMetrics = formAnalysisMetricsText
+      .split(',')
+      .map((m) => m.trim())
+      .filter(Boolean);
+
+    const payload = {
+      id: editingOptId || `opt-${Date.now()}`,
+      name: formOptName.trim(),
+      authorName: formAuthorName.trim() || currentUser.name,
+      authorEmail: currentUser.email,
+      logoVariant: formOptCapability.toLowerCase().includes('sequencer')
+        ? 'atsp-sequencer'
+        : 'two-stage',
+      logoUrl: formLogoUrl,
+      geometrySpec: formGeometrySpec.trim(),
+      optimizationCapability: formOptCapability.trim(),
+      analysisMetrics:
+        parsedMetrics.length > 0
+          ? parsedMetrics
+          : ['Total Non-Cutting Travel (mm)', 'Non-Cutting Reduction (%)'],
+      sampleKey: formSampleContent ? null : 'valvebody',
+      sampleFileName: formSampleFileName || 'Lower_Valve_Body_Asymmetric.nc',
+      customSampleContent: formSampleContent || '',
+      packageFileName: formPackageFile || 'Custom_NC_Optimizer_Package.zip',
+      createdAt: new Date().toISOString().slice(0, 10)
+    };
+
+    if (editingOptId) {
+      setOptimizers((prev) => prev.map((item) => (item.id === editingOptId ? payload : item)));
+      notify('success', `Updated "${payload.name}".`);
+    } else {
+      setOptimizers((prev) => [payload, ...prev]);
+      notify('success', `Published "${payload.name}" to the Home catalog.`);
+    }
+
+    if (db && firebaseUser) {
+      try {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', payload.id),
+          payload
+        );
+      } catch (err) {}
+    }
+
+    resetAuthorForm();
+    setActivePage('home');
+  };
+
+  const handleDeleteOptimizer = async (optId) => {
+    setOptimizers((prev) => prev.filter((o) => o.id !== optId));
+    if (db && firebaseUser) {
+      try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', optId));
+      } catch (err) {}
+    }
+    notify('info', 'Optimizer removed.');
+  };
+
+  // ==========================================================================
+  // ADMIN HANDLERS
+  // ==========================================================================
+  const toggleAccountStatus = async (uid) => {
+    if (uid === 'admin-01' || uid === currentUser?.uid) {
+      notify('error', 'Primary Administrator account cannot be suspended.');
+      return;
+    }
+
+    const target = accounts.find((a) => a.uid === uid);
+    if (!target) return;
+    const nextStatus = target.status === 'active' ? 'inactive' : 'active';
+    const updatedAcc = { ...target, status: nextStatus };
+
+    setAccounts((prev) => prev.map((acc) => (acc.uid === uid ? updatedAcc : acc)));
+
+    if (db) {
+      try {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', uid),
+          updatedAcc,
+          { merge: true }
+        );
+      } catch (err) {}
+    }
+
+    notify(
+      'info',
+      `Account "${target.name}" (${target.role.toUpperCase()}) is now ${nextStatus.toUpperCase()}.`
+    );
+  };
+
+  const handleSaveAdminConfig = async (e) => {
+    e.preventDefault();
+    let parsedJson = {};
+    try {
+      parsedJson = JSON.parse(adminJsonDraft);
+    } catch (err) {
+      notify('error', 'Invalid JSON format in site configuration editor.');
+      return;
+    }
+
+    const updated = {
+      ...siteConfig,
+      ...parsedJson,
+      siteTitle: adminTitleDraft.trim() || parsedJson.siteTitle || 'NC Code Optimizer'
+    };
+    setSiteConfig(updated);
+    if (updated.defaultToolDiameter) setToolDiameter(Number(updated.defaultToolDiameter));
+
+    if (db && firebaseUser) {
+      try {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main'),
+          updated
+        );
+      } catch (err) {}
+    }
+    notify('success', 'Website branding and configuration updated.');
+  };
+
+  const filteredOptimizers = useMemo(() => {
+    return optimizers.filter(
+      (opt) =>
+        opt.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        opt.authorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        opt.geometrySpec.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        opt.optimizationCapability.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+  }, [optimizers, searchQuery]);
+
+  const dynamicMetricRows = useMemo(
+    () => buildDynamicMetricRows(selectedOptimizer?.analysisMetrics, optResult),
+    [selectedOptimizer, optResult]
+  );
+
+  const isAuthorOrAdmin =
+    currentUser && (currentUser.role === 'author' || currentUser.role === 'admin');
+  const isAdmin = currentUser && currentUser.role === 'admin';
+
+  return (
+    <div className="min-h-screen bg-[#F4F5F7] text-[#0F172A] flex flex-col font-sans">
+      {/* =====================================================================
+          SWISS INDUSTRIAL TOP NAVIGATION BAR (TITLE + LOGO ONLY, NO SUBTITLE)
+      ===================================================================== */}
+      <header className="bg-white border-b border-[#D8DEE6] sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          {/* Brand Logo & Title ONLY */}
+          <div
+            onClick={() => setActivePage('home')}
+            className="flex items-center gap-2.5 cursor-pointer shrink-0"
+          >
+            <img
+              src={siteConfig.siteLogoUrl || '/nc-logo.png'}
+              alt="NC Code Optimizer Logo"
+              className="w-8 h-8 object-contain rounded-[6px]"
+            />
+            <span className="font-bold text-[16px] tracking-tight text-[#0F172A]">
+              {siteConfig.siteTitle}
+            </span>
+          </div>
+
+          {/* Primary Navigation Tabs */}
+          <nav className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActivePage('home')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                activePage === 'home'
+                  ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                  : 'text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              Home
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActivePage('workspace')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                activePage === 'workspace'
+                  ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                  : 'text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              <span>Workspace</span>
+            </button>
+
+            {isAuthorOrAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetAuthorForm();
+                  setActivePage('publish');
+                }}
+                className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                  activePage === 'publish'
+                    ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                    : 'text-[#334155] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Optimizer</span>
+              </button>
+            )}
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => setActivePage('saved')}
+                className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                  activePage === 'saved'
+                    ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                    : 'text-[#334155] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Saved .nc ({savedRuns.length})</span>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActivePage('admin')}
+                className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                  activePage === 'admin'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-[#0F172A] border border-[#CBD5E1] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>Admin</span>
+              </button>
+            )}
+          </nav>
+
+          {/* Right Side: Sign In / Profile (Role Switcher Removed) */}
+          <div className="flex items-center gap-2 shrink-0">
+            {!currentUser ? (
+              <button
+                type="button"
+                onClick={() => {
+                  resetAuthModalState();
+                  setAuthTab('signin');
+                  setShowAuthModal(true);
+                }}
+                className="px-3 py-1.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileName(currentUser.name);
+                    setProfileInstitution(currentUser.institution || '');
+                    setActivePage('profile');
+                  }}
+                  className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] flex items-center gap-1.5"
+                  title="Edit Profile"
+                >
+                  <User className="w-3.5 h-3.5 text-[#475569]" />
+                  <span className="hidden sm:inline max-w-[120px] truncate">{currentUser.name}</span>
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">
+                    {currentUser.role}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (auth) {
+                      try {
+                        await signOut(auth);
+                      } catch (e) {}
+                    }
+                    setCurrentUser(null);
+                    setSavedRuns([]);
+                    if (['publish', 'admin', 'saved', 'profile'].includes(activePage)) {
+                      setActivePage('home');
+                    }
+                    notify('info', 'Signed out.');
+                  }}
+                  className="p-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] rounded-[6px]"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Status Toast Notification */}
+      {toast && (
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-3">
+          <div
+            className={`px-4 py-2 rounded-[6px] border text-xs flex items-center justify-between ${
+              toast.type === 'error'
+                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                : toast.type === 'success'
+                ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF]'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {toast.type === 'error' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{toast.text}</span>
+            </div>
+            <button type="button" onClick={() => setToast(null)} className="underline ml-4">
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MAIN CONTENT VIEWS
+      ===================================================================== */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
+        {/* -------------------------------------------------------------------
+            VIEW 1: HOME PAGE (CLEAN OPTIMIZER CATALOG ONLY)
+        ------------------------------------------------------------------- */}
+        {activePage === 'home' && (
+          <div className="space-y-5">
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h1 className="text-base font-bold text-[#0F172A]">Published Toolpath Optimizers</h1>
+
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 sm:w-72">
+                  <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search optimizer, author, or geometry..."
+                    className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#CBD5E1] rounded-[6px] bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+
+                {isAuthorOrAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetAuthorForm();
+                      setActivePage('publish');
+                    }}
+                    className="px-3 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Optimizer</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {filteredOptimizers.map((opt) => {
+                const canEdit =
+                  isAdmin ||
+                  (currentUser?.role === 'author' && opt.authorEmail === currentUser.email);
+
+                return (
+                  <div
+                    key={opt.id}
+                    className="bg-white border border-[#D8DEE6] rounded-[6px] flex flex-col justify-between overflow-hidden"
+                  >
+                    <div>
+                      <div className="h-36 border-b border-[#D8DEE6] relative">
+                        <FrameworkLogoSVG variant={opt.logoVariant} customUrl={opt.logoUrl} />
+                        <span className="absolute bottom-2 right-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10.5px] font-mono px-2 py-0.5 rounded-[4px]">
+                          {opt.packageFileName || 'optimizer.zip'}
+                        </span>
+                      </div>
+
+                      <div className="p-4 space-y-3">
+                        <div>
+                          <h2 className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                            {opt.name}
+                          </h2>
+                          <div className="text-xs text-[#475569] mt-1 font-mono">
+                            Author: <span className="text-[#0F172A] font-medium">{opt.authorName}</span>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-[#E2E8F0] pt-2.5 space-y-2 text-xs">
+                          <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                            <span className="font-semibold text-[#334155] block mb-0.5">
+                              Target Geometry Specification
+                            </span>
+                            <span className="text-[#475569]">{opt.geometrySpec}</span>
+                          </div>
+
+                          <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                            <span className="font-semibold text-[#334155] block mb-0.5">
+                              Optimization Capability
+                            </span>
+                            <span className="text-[#475569] leading-relaxed">
+                              {opt.optimizationCapability}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-4 pt-0">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleUseOptimizer(opt)}
+                          className="flex-1 py-2 px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
+                        >
+                          <span>Use This Optimizer</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const content =
+                              opt.customSampleContent ||
+                              (opt.sampleKey === 'fourpocket'
+                                ? generateFourPocketManifoldSampleNC()
+                                : generateValveBodySampleNC());
+                            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = opt.sampleFileName || 'sample.nc';
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] text-xs font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Sample .nc</span>
+                        </button>
+
+                        {canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startEditOptimizer(opt)}
+                              className="p-2 border border-[#CBD5E1] hover:bg-[#F1F5F9] text-[#334155] rounded-[6px]"
+                              title="Edit Optimizer"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOptimizer(opt.id)}
+                              className="p-2 border border-[#FECACA] hover:bg-[#FEF2F2] text-[#B91C1C] rounded-[6px]"
+                              title="Delete Optimizer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 2: WORKSPACE PAGE (MACHINE PROFILE BAR + 2 INPUTS + 2D CAD)
+        ------------------------------------------------------------------- */}
+        {activePage === 'workspace' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#64748B]">
+                    Your machine:
+                  </span>
+                  <span className="text-sm font-bold text-[#0F172A]">{activeMachine.name}</span>
+
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono bg-[#F8FAFC] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px]">
+                    <span>Detected NC dialect: {detectedMachineInfo.label}</span>
+                    {detectedMachineInfo.presetId !== activeMachine.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetPreset = MACHINE_PRESETS.find(
+                            (p) => p.id === detectedMachineInfo.presetId
+                          );
+                          if (targetPreset) handleSaveMachineProfile(targetPreset);
+                        }}
+                        className="text-[#1D4ED8] font-semibold hover:underline ml-1"
+                      >
+                        Switch
+                      </button>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-[#475569] tabular-nums">
+                  <span>
+                    Envelope: {activeMachine.xTravel} &times; {activeMachine.yTravel} &times;{' '}
+                    {activeMachine.zTravel} mm
+                  </span>
+                  <span>Max Cut Feed: {activeMachine.maxCutFeed} mm/min</span>
+                  <span>Rapid: {activeMachine.rapidRate} mm/min</span>
+                  <span>
+                    Spindle: {activeMachine.spindleMin}&ndash;{activeMachine.spindleMax} rpm
+                  </span>
+                  <span>Safe Z: {activeMachine.safeHeight} mm</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsMachineModalOpen(true)}
+                  className="px-3 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] flex items-center gap-1.5"
+                >
+                  <Sliders className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span>Edit machine</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-[11px] font-mono uppercase text-[#64748B]">Optimizer:</span>
+                <span className="text-xs sm:text-sm font-bold text-[#0F172A] truncate">
+                  {selectedOptimizer?.name}
+                </span>
+                <span className="text-xs font-mono text-[#64748B]">
+                  ({selectedOptimizer?.authorName})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePage('home')}
+                className="text-xs text-[#1D4ED8] font-medium hover:underline"
+              >
+                Switch Optimizer
+              </button>
+            </div>
+
+            {optResult && optResult.warnings && optResult.warnings.length > 0 && (
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] p-3 text-xs text-[#B45309] space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Machine Limit Warnings ({activeMachine.name})</span>
+                </div>
+                <ul className="list-disc pl-5 space-y-0.5 font-mono text-[11px]">
+                  {optResult.warnings.map((w, idx) => (
+                    <li key={idx}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-4 space-y-4">
+                <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-4">
+                  <h2 className="text-sm font-bold text-[#0F172A]">NC Input & Cutter</h2>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#334155] mb-1.5">
+                      1. Upload NC File (.nc)
+                    </label>
+                    <label className="block border border-dashed border-[#94A3B8] hover:border-[#1D4ED8] rounded-[6px] p-4 text-center cursor-pointer bg-[#F8FAFC] transition-colors">
+                      <Upload className="w-5 h-5 text-[#1D4ED8] mx-auto mb-1.5" />
+                      <div className="text-xs font-medium text-[#0F172A]">
+                        Select .nc, .tap, .cnc, or .ngc file
+                      </div>
+                      <div className="text-[11px] font-mono text-[#475569] mt-1 truncate">
+                        {ncFileName}
+                      </div>
+                      <input
+                        type="file"
+                        accept=".nc,.tap,.cnc,.ngc,.txt"
+                        onChange={handleUploadUserNC}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#334155] mb-1.5">
+                      2. Tool Diameter (mm)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.1"
+                      max="100"
+                      value={toolDiameter}
+                      onChange={(e) => setToolDiameter(Number(e.target.value))}
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-white focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => runOptimizationNow(ncRawText, toolDiameter, activeMachine)}
+                    className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-sm font-medium rounded-[6px] flex items-center justify-center gap-2"
+                  >
+                    <Play className="w-4 h-4" />
+                    <span>{isProcessing ? 'Optimizing...' : 'Run Optimization'}</span>
+                  </button>
+                </div>
+
+                {optResult && (
+                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadNC(optResult.optimizedNCContent, ncFileName)}
+                      className="w-full py-2 px-3 bg-[#15803D] hover:bg-[#166534] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Download Optimized .nc</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveRunToAccount}
+                      className="w-full py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
+                    >
+                      <Save className="w-4 h-4 text-[#1D4ED8]" />
+                      <span>Save to Account</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-8 space-y-4">
+                {optError && (
+                  <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] p-4 rounded-[6px] text-xs">
+                    {optError}
+                  </div>
+                )}
+
+                {optResult && (
+                  <>
+                    <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-sm font-bold text-[#0F172A]">
+                            2D Toolpath Backplot Simulation
+                          </h2>
+                          <p className="text-xs text-[#64748B] font-mono tabular-nums">
+                            Programmed Cutting Distance: {optResult.metrics.programmedCuttingDist.toFixed(3)} mm
+                          </p>
+                        </div>
+
+                        <div className="inline-flex border border-[#CBD5E1] rounded-[6px] overflow-hidden text-xs">
+                          {[
+                            { id: 'overlay', label: 'Overlay Comparison' },
+                            { id: 'baseline', label: 'Baseline NC' },
+                            { id: 'optimized', label: 'Optimized NC' }
+                          ].map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setViewMode(tab.id)}
+                              className={`px-2.5 py-1.5 font-medium ${
+                                viewMode === tab.id
+                                  ? 'bg-[#0F172A] text-white'
+                                  : 'bg-white text-[#334155] hover:bg-[#F8FAFC]'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] px-3 py-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-4">
+                          <label className="flex items-center gap-1.5 cursor-pointer text-[#334155]">
+                            <input
+                              type="checkbox"
+                              checked={showCutting}
+                              onChange={(e) => setShowCutting(e.target.checked)}
+                            />
+                            <span>Cutting Path</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 cursor-pointer text-[#334155]">
+                            <input
+                              type="checkbox"
+                              checked={showNonCutting}
+                              onChange={(e) => setShowNonCutting(e.target.checked)}
+                            />
+                            <span>Non-Cutting Moves</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 cursor-pointer text-[#334155]">
+                            <input
+                              type="checkbox"
+                              checked={showMachineEnvelope}
+                              onChange={(e) => setShowMachineEnvelope(e.target.checked)}
+                            />
+                            <span>Machine Travel</span>
+                          </label>
+                        </div>
+
+                        <div className="flex items-center gap-2 min-w-[200px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (progressPct >= 100) setProgressPct(0);
+                              setIsPlaying((p) => !p);
+                            }}
+                            className="p-1 bg-white border border-[#CBD5E1] rounded hover:bg-[#F1F5F9] text-[#0F172A]"
+                          >
+                            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                          </button>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={progressPct}
+                            onChange={(e) => {
+                              setIsPlaying(false);
+                              setProgressPct(Number(e.target.value));
+                            }}
+                            className="w-28 accent-[#1D4ED8] cursor-pointer"
+                          />
+                          <span className="font-mono text-[11px] tabular-nums text-[#475569] w-9 text-right">
+                            {progressPct}%
+                          </span>
+                        </div>
+                      </div>
+
+                      <ToolpathBackplotCanvas
+                        result={optResult}
+                        machine={activeMachine}
+                        viewMode={viewMode}
+                        showCutting={showCutting}
+                        showNonCutting={showNonCutting}
+                        showMachineEnvelope={showMachineEnvelope}
+                        progressPct={progressPct}
+                      />
+                    </div>
+
+                    <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-sm font-bold text-[#0F172A]">Analysis Results</h2>
+                        <span className="text-[11px] font-mono bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] px-2.5 py-0.5 rounded-[4px]">
+                          Cutting Segments Preserved ({optResult.counts.cuttingSegments})
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#475569] font-mono">
+                              <th className="py-2.5 px-3">Metric</th>
+                              <th className="py-2.5 px-3 text-right">Baseline</th>
+                              <th className="py-2.5 px-3 text-right">Optimized</th>
+                              <th className="py-2.5 px-3 text-right">Difference / Reduction</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E2E8F0] font-mono tabular-nums">
+                            {dynamicMetricRows.map((row, idx) => (
+                              <tr key={idx}>
+                                <td className="py-2.5 px-3 font-sans font-medium text-[#0F172A]">
+                                  {row.label}
+                                </td>
+                                <td className="py-2.5 px-3 text-right text-[#334155]">
+                                  {row.baseline}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-semibold text-[#1D4ED8]">
+                                  {row.optimized}
+                                </td>
+                                <td
+                                  className={`py-2.5 px-3 text-right font-semibold ${
+                                    row.isImproved ? 'text-[#15803D]' : 'text-[#475569]'
+                                  }`}
+                                >
+                                  {row.delta}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 3: ADD / EDIT OPTIMIZER (AUTHOR & ADMIN)
+        ------------------------------------------------------------------- */}
+        {activePage === 'publish' && isAuthorOrAdmin && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-white border border-[#D8DEE6] rounded-[6px] p-5">
+              <div className="border-b border-[#E2E8F0] pb-3 mb-4 flex items-center justify-between">
+                <h1 className="text-base font-bold text-[#0F172A]">
+                  {editingOptId ? 'Edit Published Optimizer' : 'Add Toolpath Optimizer'}
+                </h1>
+                {editingOptId && (
+                  <button
+                    type="button"
+                    onClick={resetAuthorForm}
+                    className="text-xs text-[#1D4ED8] hover:underline"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handlePublishSubmit} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-semibold text-[#334155] mb-1">
+                      Optimizer Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formOptName}
+                      onChange={(e) => setFormOptName(e.target.value)}
+                      placeholder="e.g., Hybrid LKH-Dijkstra Pocket Optimizer"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#334155] mb-1">
+                      Author Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formAuthorName}
+                      onChange={(e) => setFormAuthorName(e.target.value)}
+                      placeholder="Author full name"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">
+                    Target Geometry Specification *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formGeometrySpec}
+                    onChange={(e) => setFormGeometrySpec(e.target.value)}
+                    placeholder="Specify target workpiece geometry..."
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {GEOMETRY_EXAMPLES.map((ex, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setFormGeometrySpec(ex)}
+                        className="text-[11px] bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px] text-left"
+                      >
+                        + {ex}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">
+                    Optimization Capability *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={formOptCapability}
+                    onChange={(e) => setFormOptCapability(e.target.value)}
+                    placeholder="Describe what this optimizer improves..."
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {CAPABILITY_EXAMPLES.map((ex, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setFormOptCapability(ex)}
+                        className="text-[11px] bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#334155] px-2 py-1 rounded-[4px] text-left"
+                      >
+                        {ex}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">
+                    Workspace Analysis Table Template Rows (Comma-Separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={formAnalysisMetricsText}
+                    onChange={(e) => setFormAnalysisMetricsText(e.target.value)}
+                    className="w-full px-3 py-2 font-mono text-[11.5px] border border-[#CBD5E1] rounded-[6px]"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {METRIC_TEMPLATE_PRESETS.map((preset, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setFormAnalysisMetricsText(preset.value)}
+                        className="text-[11px] bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px]"
+                      >
+                        Preset: {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
+                    <div className="font-semibold text-[#0F172A] mb-1">
+                      Optimizer Package (.zip)
+                    </div>
+                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1">
+                      Select .zip
+                      <input
+                        type="file"
+                        accept=".zip"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) setFormPackageFile(f.name);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {formPackageFile && (
+                      <div className="text-[11px] font-mono text-[#15803D] mt-1.5 truncate">
+                        {formPackageFile}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
+                    <div className="font-semibold text-[#0F172A] mb-1">
+                      Sample Geometry (.nc)
+                    </div>
+                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1">
+                      Select .nc
+                      <input
+                        type="file"
+                        accept=".nc,.tap,.cnc,.ngc,.txt"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setFormSampleFileName(f.name);
+                          const r = new FileReader();
+                          r.onload = (ev) => setFormSampleContent(String(ev.target?.result || ''));
+                          r.readAsText(f);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {formSampleFileName && (
+                      <div className="text-[11px] font-mono text-[#15803D] mt-1.5 truncate">
+                        {formSampleFileName}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
+                    <div className="font-semibold text-[#0F172A] mb-1">
+                      Framework Logo
+                    </div>
+                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1">
+                      Select Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const r = new FileReader();
+                          r.onload = (ev) => setFormLogoUrl(String(ev.target?.result || ''));
+                          r.readAsDataURL(f);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {formLogoUrl && (
+                      <div className="mt-2 h-10 border border-[#CBD5E1] rounded bg-white overflow-hidden">
+                        <img src={formLogoUrl} alt="Preview" className="w-full h-full object-contain" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px]"
+                  >
+                    {editingOptId ? 'Save Changes' : 'Publish Optimizer'}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="lg:col-span-5 bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3 h-fit">
+              <h2 className="text-sm font-bold text-[#0F172A]">Published Optimizers</h2>
+              <div className="space-y-2.5">
+                {optimizers
+                  .filter((o) => isAdmin || o.authorEmail === currentUser.email)
+                  .map((opt) => (
+                    <div
+                      key={opt.id}
+                      className="border border-[#E2E8F0] rounded-[6px] p-3 flex items-start justify-between gap-3 bg-[#F8FAFC]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-[#0F172A] truncate">
+                          {opt.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-[#64748B] mt-0.5">
+                          {opt.packageFileName} &bull; {opt.createdAt}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditOptimizer(opt)}
+                          className="px-2.5 py-1 bg-white border border-[#CBD5E1] rounded text-xs text-[#334155] hover:bg-[#F1F5F9]"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOptimizer(opt.id)}
+                          className="px-2.5 py-1 bg-white border border-[#FECACA] rounded text-xs text-[#B91C1C] hover:bg-[#FEF2F2]"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 4: SAVED .NC RUNS
+        ------------------------------------------------------------------- */}
+        {activePage === 'saved' && currentUser && (
+          <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <div>
+                <h1 className="text-base font-bold text-[#0F172A]">Saved Optimized .nc Files</h1>
+                <p className="text-xs text-[#64748B] mt-0.5">{currentUser.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePage('workspace')}
+                className="px-3 py-1.5 bg-[#1D4ED8] text-white text-xs font-medium rounded-[6px]"
+              >
+                + Optimize New .nc
+              </button>
+            </div>
+
+            {savedRuns.length === 0 ? (
+              <div className="text-center py-10 text-xs text-[#64748B] border border-dashed border-[#CBD5E1] rounded-[6px]">
+                No saved .nc files yet. Run an optimization in the Workspace and click &ldquo;Save to Account&rdquo;.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#475569] font-mono">
+                      <th className="py-2.5 px-3">NC File</th>
+                      <th className="py-2.5 px-3">Optimizer & Machine</th>
+                      <th className="py-2.5 px-3 text-right">Baseline (mm)</th>
+                      <th className="py-2.5 px-3 text-right">Optimized (mm)</th>
+                      <th className="py-2.5 px-3 text-right">Reduction</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0] font-mono tabular-nums">
+                    {savedRuns.map((run) => (
+                      <tr key={run.id}>
+                        <td className="py-2.5 px-3 font-sans font-semibold text-[#0F172A]">
+                          {run.fileName}
+                          <div className="text-[10.5px] font-mono font-normal text-[#64748B]">
+                            {run.savedAt}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-sans text-[#334155]">
+                          {run.optimizerName}
+                          <div className="text-[10.5px] font-mono text-[#64748B]">
+                            {run.machineName}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">{run.baselineDist.toFixed(3)}</td>
+                        <td className="py-2.5 px-3 text-right text-[#1D4ED8]">
+                          {run.optimizedDist.toFixed(3)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-[#15803D] font-bold">
+                          -{run.reductionPct.toFixed(2)}%
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadNC(run.optimizedNCContent, run.fileName)}
+                              className="px-2.5 py-1 bg-[#15803D] text-white rounded text-[11px] font-sans"
+                            >
+                              Download .nc
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setSavedRuns((prev) => prev.filter((r) => r.id !== run.id));
+                                if (db && firebaseUser) {
+                                  try {
+                                    await deleteDoc(
+                                      doc(
+                                        db,
+                                        'artifacts',
+                                        appId,
+                                        'users',
+                                        firebaseUser.uid,
+                                        'saved_nc_runs',
+                                        run.id
+                                      )
+                                    );
+                                  } catch (e) {}
+                                }
+                              }}
+                              className="px-2 py-1 border border-[#FECACA] text-[#B91C1C] rounded text-[11px] font-sans"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 5: ADMIN PANEL
+        ------------------------------------------------------------------- */}
+        {activePage === 'admin' && isAdmin && (
+          <div className="space-y-6">
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3">
+              <h1 className="text-base font-bold text-[#0F172A]">
+                User & Author Account Management
+              </h1>
+
+              <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] font-mono text-[#475569]">
+                      <th className="py-2.5 px-3">Name</th>
+                      <th className="py-2.5 px-3">Email & Provider</th>
+                      <th className="py-2.5 px-3">Role</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {accounts.map((acc) => (
+                      <tr key={acc.uid}>
+                        <td className="py-2.5 px-3 font-medium text-[#0F172A]">
+                          {acc.name}
+                          <div className="text-[11px] text-[#64748B] font-normal">
+                            {acc.institution}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[#334155]">
+                          {acc.email}
+                          <div className="text-[10.5px] text-[#64748B]">{acc.authProvider}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono uppercase">
+                          <span className="px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#CBD5E1]">
+                            {acc.role}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">
+                          {acc.status === 'active' ? (
+                            <span className="text-[#15803D] font-semibold">ACTIVE</span>
+                          ) : (
+                            <span className="text-[#B91C1C] font-semibold">SUSPENDED</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {acc.role !== 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => toggleAccountStatus(acc.uid)}
+                              className={`px-3 py-1 rounded text-xs font-medium border ${
+                                acc.status === 'active'
+                                  ? 'border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2]'
+                                  : 'border-[#BBF7D0] text-[#15803D] hover:bg-[#F0FDF4]'
+                              }`}
+                            >
+                              {acc.status === 'active' ? 'Suspend' : 'Activate'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-[#0F172A]">
+                  Published Optimizer Moderation
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetAuthorForm();
+                    setActivePage('publish');
+                  }}
+                  className="px-3 py-1.5 bg-[#1D4ED8] text-white text-xs font-medium rounded-[6px]"
+                >
+                  + Add Optimizer
+                </button>
+              </div>
+
+              <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] font-mono text-[#475569]">
+                      <th className="py-2.5 px-3">Optimizer Name</th>
+                      <th className="py-2.5 px-3">Author</th>
+                      <th className="py-2.5 px-3">Package</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {optimizers.map((opt) => (
+                      <tr key={opt.id}>
+                        <td className="py-2.5 px-3 font-medium text-[#0F172A]">{opt.name}</td>
+                        <td className="py-2.5 px-3 text-[#334155]">{opt.authorName}</td>
+                        <td className="py-2.5 px-3 font-mono text-[#64748B]">
+                          {opt.packageFileName}
+                        </td>
+                        <td className="py-2.5 px-3 text-right space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => startEditOptimizer(opt)}
+                            className="px-2.5 py-1 border border-[#CBD5E1] rounded text-xs hover:bg-[#F1F5F9]"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOptimizer(opt.id)}
+                            className="px-2.5 py-1 border border-[#FECACA] text-[#B91C1C] rounded text-xs hover:bg-[#FEF2F2]"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4">
+              <h2 className="text-base font-bold text-[#0F172A]">
+                Website Branding & Configuration Editor
+              </h2>
+
+              <form onSubmit={handleSaveAdminConfig} className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-semibold text-[#334155] mb-1">Website Name</label>
+                    <input
+                      type="text"
+                      value={adminTitleDraft}
+                      onChange={(e) => setAdminTitleDraft(e.target.value)}
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-[#334155] mb-1">
+                      Upload Website Logo
+                    </label>
+                    <label className="block px-3 py-2 border border-[#CBD5E1] rounded-[6px] bg-[#F8FAFC] cursor-pointer hover:bg-[#F1F5F9] text-center">
+                      Select Logo (.png / .svg / .jpg)
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const r = new FileReader();
+                          r.onload = (ev) =>
+                            setSiteConfig((prev) => ({
+                              ...prev,
+                              siteLogoUrl: String(ev.target?.result || '')
+                            }));
+                          r.readAsDataURL(f);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1 font-mono">
+                    Site JSON Configuration
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={adminJsonDraft}
+                    onChange={(e) => setAdminJsonDraft(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] font-mono text-xs bg-[#0F172A] text-[#E2E8F0]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#0F172A] hover:bg-[#1E293B] text-white font-medium rounded-[6px]"
+                >
+                  Apply Website Updates
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 6: USER PROFILE SETTINGS
+        ------------------------------------------------------------------- */}
+        {activePage === 'profile' && currentUser && (
+          <div className="max-w-xl mx-auto bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4">
+            <div className="border-b border-[#E2E8F0] pb-3">
+              <h1 className="text-base font-bold text-[#0F172A]">Account Profile</h1>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const updatedUser = {
+                  ...currentUser,
+                  name: profileName.trim() || currentUser.name,
+                  institution: profileInstitution.trim()
+                };
+                syncProfileToState(updatedUser);
+                if (db && firebaseUser) {
+                  try {
+                    await setDoc(
+                      doc(
+                        db,
+                        'artifacts',
+                        appId,
+                        'public',
+                        'data',
+                        'user_accounts',
+                        firebaseUser.uid
+                      ),
+                      updatedUser,
+                      { merge: true }
+                    );
+                  } catch (err) {}
+                }
+                notify('success', 'Profile updated.');
+              }}
+              className="space-y-4 text-xs"
+            >
+              <div>
+                <label className="block font-semibold text-[#334155] mb-1">
+                  Account Email & Role
+                </label>
+                <input
+                  type="text"
+                  disabled
+                  value={`${currentUser.email} (${currentUser.role.toUpperCase()})`}
+                  className="w-full px-3 py-2 bg-[#F8FAFC] border border-[#CBD5E1] rounded-[6px] font-mono text-[#64748B]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#334155] mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#334155] mb-1">
+                  Laboratory / Workshop
+                </label>
+                <input
+                  type="text"
+                  value={profileInstitution}
+                  onChange={(e) => setProfileInstitution(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium rounded-[6px]"
+              >
+                Save Profile
+              </button>
+            </form>
+          </div>
+        )}
+      </main>
+
+      {/* =====================================================================
+          "YOUR MACHINE" MODAL DIALOG
+      ===================================================================== */}
+      <YourMachineModal
+        isOpen={isMachineModalOpen}
+        onClose={() => setIsMachineModalOpen(false)}
+        activeMachine={activeMachine}
+        onSaveMachine={handleSaveMachineProfile}
+      />
+
+      {/* =====================================================================
+          ACCOUNT SIGN-IN / CREATE ACCOUNT MODAL (REAL GOOGLE OAUTH + ROLE CHOICE)
+      ===================================================================== */}
+      {showAuthModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#D8DEE6] rounded-[6px] max-w-md w-full p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <div className="flex items-center gap-2">
+                <img
+                  src={siteConfig.siteLogoUrl || '/nc-logo.png'}
+                  alt="Logo"
+                  className="w-6 h-6 object-contain rounded"
+                />
+                <h2 className="text-base font-bold text-[#0F172A]">
+                  {pendingGoogleUser ? 'Select Account Role' : siteConfig.siteTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAuthModal(false);
+                  resetAuthModalState();
+                }}
+                className="p-1 text-[#64748B] hover:text-[#0F172A]"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {authError && (
+              <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] px-3 py-2 rounded-[6px] text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            {/* Step 2 for first-time Google Sign-In: Select User or Author */}
+            {pendingGoogleUser ? (
+              <form onSubmit={handleCompleteGoogleSignup} className="space-y-3.5 text-xs">
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3">
+                  <div className="text-[#64748B] text-[11px] font-mono">Signed in with Google</div>
+                  <div className="font-semibold text-[#0F172A] mt-0.5">{pendingGoogleUser.email}</div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={authNameInput}
+                    onChange={(e) => setAuthNameInput(e.target.value)}
+                    placeholder="Your display name"
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">
+                    Workshop / Laboratory (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={authInstInput}
+                    onChange={(e) => setAuthInstInput(e.target.value)}
+                    placeholder="e.g., CNC Manufacturing Lab"
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1.5">
+                    Choose Your Role *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAuthRoleChoice('user')}
+                      className={`p-3 rounded-[6px] border text-left transition-colors ${
+                        authRoleChoice === 'user'
+                          ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
+                          : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Regular User</div>
+                      <div className="text-[11px] text-[#64748B] mt-0.5">
+                        Save optimized .nc files and manage profile
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAuthRoleChoice('author')}
+                      className={`p-3 rounded-[6px] border text-left transition-colors ${
+                        authRoleChoice === 'author'
+                          ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
+                          : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Author</div>
+                      <div className="text-[11px] text-[#64748B] mt-0.5">
+                        Publish, edit, and manage optimizers
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-semibold rounded-[6px]"
+                >
+                  {authBusy ? 'Saving...' : 'Complete Account Setup'}
+                </button>
+              </form>
+            ) : (
+              <>
+                {/* Sign In vs Create Account Tabs */}
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('signin');
+                      setAuthError('');
+                    }}
+                    className={`py-2 px-3 rounded-[6px] font-semibold border ${
+                      authTab === 'signin'
+                        ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                        : 'bg-white text-[#475569] border-[#CBD5E1]'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('signup');
+                      setAuthError('');
+                    }}
+                    className={`py-2 px-3 rounded-[6px] font-semibold border ${
+                      authTab === 'signup'
+                        ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                        : 'bg-white text-[#475569] border-[#CBD5E1]'
+                    }`}
+                  >
+                    Create Account
+                  </button>
+                </div>
+
+                {/* Real Google OAuth Button */}
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleGoogleLogin}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-[#F8FAFC] disabled:opacity-50 text-[#0F172A] border border-[#CBD5E1] text-xs sm:text-sm font-semibold rounded-[6px] flex items-center justify-center gap-2.5"
+                >
+                  <GoogleIcon />
+                  <span>{authTab === 'signin' ? 'Login with Google' : 'Sign up with Google'}</span>
+                </button>
+
+                <div className="relative flex items-center py-0.5">
+                  <div className="flex-grow border-t border-[#E2E8F0]" />
+                  <span className="shrink-0 mx-3 text-[11px] font-mono uppercase text-[#64748B]">
+                    or with email
+                  </span>
+                  <div className="flex-grow border-t border-[#E2E8F0]" />
+                </div>
+
+                {authTab === 'signin' ? (
+                  <form onSubmit={handleEmailSignIn} className="space-y-3 text-xs">
+                    <input
+                      type="email"
+                      required
+                      value={authEmailInput}
+                      onChange={(e) => setAuthEmailInput(e.target.value)}
+                      placeholder="Email Address"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                    <input
+                      type="password"
+                      required
+                      value={authPasswordInput}
+                      onChange={(e) => setAuthPasswordInput(e.target.value)}
+                      placeholder="Password"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="w-full py-2.5 px-4 bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-50 text-white font-semibold rounded-[6px]"
+                    >
+                      {authBusy ? 'Signing in...' : 'Sign In'}
+                    </button>
+                    <p className="text-[11px] text-[#64748B] text-center">
+                      Guest users can run optimizations without signing in.
+                    </p>
+                  </form>
+                ) : (
+                  <form onSubmit={handleCreateEmailAccount} className="space-y-3 text-xs">
+                    <input
+                      type="text"
+                      required
+                      value={authNameInput}
+                      onChange={(e) => setAuthNameInput(e.target.value)}
+                      placeholder="Full Name *"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                    <input
+                      type="email"
+                      required
+                      value={authEmailInput}
+                      onChange={(e) => setAuthEmailInput(e.target.value)}
+                      placeholder="Email Address *"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={authPasswordInput}
+                      onChange={(e) => setAuthPasswordInput(e.target.value)}
+                      placeholder="Password (min. 6 characters) *"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                    <input
+                      type="text"
+                      value={authInstInput}
+                      onChange={(e) => setAuthInstInput(e.target.value)}
+                      placeholder="Workshop / Laboratory (optional)"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+
+                    <div>
+                      <label className="block font-semibold text-[#334155] mb-1.5">
+                        Account Role *
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAuthRoleChoice('user')}
+                          className={`p-2.5 rounded-[6px] border text-left transition-colors ${
+                            authRoleChoice === 'user'
+                              ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
+                              : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <div className="font-bold">Regular User</div>
+                          <div className="text-[10.5px] text-[#64748B]">Save .nc &amp; profile</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAuthRoleChoice('author')}
+                          className={`p-2.5 rounded-[6px] border text-left transition-colors ${
+                            authRoleChoice === 'author'
+                              ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
+                              : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          <div className="font-bold">Author</div>
+                          <div className="text-[10.5px] text-[#64748B]">Publish optimizers</div>
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-semibold rounded-[6px]"
+                    >
+                      {authBusy ? 'Creating account...' : 'Create Account'}
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Minimal Engineering Footer */}
+      <footer className="bg-white border-t border-[#D8DEE6] py-3 px-4 sm:px-6 text-[11px] text-[#64748B]">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 font-mono">
+          <span>{siteConfig.siteTitle}</span>
+        </div>
+      </footer>
+    </div>
+  );
+}
