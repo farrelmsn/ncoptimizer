@@ -5,6 +5,8 @@ import {
   onAuthStateChanged,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
@@ -43,7 +45,8 @@ import {
   Cpu,
   ArrowRight,
   Sliders,
-  X
+  X,
+  Loader2
 } from 'lucide-react';
 
 // ============================================================================
@@ -55,20 +58,45 @@ let appId = 'nc-code-optimizer';
 const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@nccodeoptimizer.org').toLowerCase();
 
 function getFirebaseConfig() {
-  if (import.meta.env.VITE_FIREBASE_API_KEY && import.meta.env.VITE_FIREBASE_PROJECT_ID) {
+  const apiKey = (import.meta.env.VITE_FIREBASE_API_KEY || '').trim();
+  const projectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  if (apiKey && projectId) {
     return {
-      apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-      appId: import.meta.env.VITE_FIREBASE_APP_ID
+      apiKey,
+      authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim(),
+      projectId,
+      storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim(),
+      messagingSenderId: (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim(),
+      appId: (import.meta.env.VITE_FIREBASE_APP_ID || '').trim()
     };
   }
   if (typeof __firebase_config !== 'undefined' && __firebase_config) {
     return JSON.parse(__firebase_config);
   }
   return null;
+}
+
+function withTimeout(promise, ms = 6000, label = 'Request') {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out.`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function saveLocalUserProfile(profile) {
+  try {
+    localStorage.setItem(`nc_user_profile_${profile.uid}`, JSON.stringify(profile));
+  } catch (e) {}
+}
+
+function loadLocalUserProfile(uid) {
+  try {
+    const raw = localStorage.getItem(`nc_user_profile_${uid}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 try {
@@ -88,6 +116,13 @@ try {
 function formatAuthError(err) {
   const code = err?.code || '';
   if (code === 'auth/popup-closed-by-user') return 'Google sign-in popup was closed before completing.';
+  if (code === 'auth/popup-blocked') {
+    return 'Google sign-in popup was blocked by your browser. Please allow popups or use Redirect Sign-In.';
+  }
+  if (code === 'auth/cancelled-popup-request') return 'Previous Google sign-in request was cancelled.';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Google / Email sign-in is not enabled in Firebase Authentication -> Sign-in method.';
+  }
   if (code === 'auth/unauthorized-domain') {
     return 'This domain is not authorized in Firebase Auth. Add your Vercel domain under Firebase Console -> Authentication -> Settings -> Authorized domains.';
   }
@@ -97,6 +132,7 @@ function formatAuthError(err) {
   }
   if (code === 'auth/weak-password') return 'Password must be at least 6 characters.';
   if (code === 'auth/invalid-email') return 'Please enter a valid email address.';
+  if (code === 'auth/network-request-failed') return 'Network error. Please check your internet connection.';
   return err?.message || 'Authentication failed. Please try again.';
 }
 
@@ -2259,6 +2295,8 @@ export default function App() {
   const [authTab, setAuthTab] = useState('signin'); // 'signin' | 'signup'
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [authAction, setAuthAction] = useState(''); // '' | 'google' | 'email' | 'signup' | 'google_role'
+  const [actionLockMessage, setActionLockMessage] = useState('');
   const [authEmailInput, setAuthEmailInput] = useState('');
   const [authPasswordInput, setAuthPasswordInput] = useState('');
   const [authNameInput, setAuthNameInput] = useState('');
@@ -2347,6 +2385,7 @@ export default function App() {
   // HELPER: LOAD / SAVE USER PROFILE IN FIRESTORE
   // ==========================================================================
   const syncProfileToState = (profile) => {
+    saveLocalUserProfile(profile);
     setCurrentUser(profile);
     setProfileName(profile.name || '');
     setProfileInstitution(profile.institution || '');
@@ -2363,6 +2402,7 @@ export default function App() {
 
   const resetAuthModalState = () => {
     setAuthError('');
+    setAuthAction('');
     setPendingGoogleUser(null);
     setAuthEmailInput('');
     setAuthPasswordInput('');
@@ -2371,11 +2411,108 @@ export default function App() {
     setAuthRoleChoice('user');
   };
 
+  const resolveGoogleUserProfile = async (gUser) => {
+    const email = gUser.email || '';
+
+    let existing = null;
+    if (db) {
+      try {
+        const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', gUser.uid);
+        const snap = await withTimeout(getDoc(userRef), 5000, 'Profile fetch');
+        if (snap.exists()) {
+          existing = { uid: gUser.uid, ...snap.data() };
+        }
+      } catch (err) {
+        console.warn('Firestore profile read skipped/timed out, checking local cache:', err);
+      }
+    }
+
+    if (!existing) {
+      existing = loadLocalUserProfile(gUser.uid);
+    }
+
+    if (existing) {
+      if (existing.status === 'inactive') {
+        await signOut(auth);
+        setAuthError('This account has been suspended by an Administrator.');
+        return;
+      }
+      syncProfileToState(existing);
+      setShowAuthModal(false);
+      resetAuthModalState();
+      notify('success', `Signed in with Google as ${existing.name}.`);
+      return;
+    }
+
+    if (email.toLowerCase() === ADMIN_EMAIL) {
+      const adminProfile = {
+        uid: gUser.uid,
+        name: gUser.displayName || 'System Administrator',
+        email,
+        institution: 'Platform Administration',
+        role: 'admin',
+        status: 'active',
+        authProvider: 'Google OAuth'
+      };
+      if (db) {
+        withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', gUser.uid),
+            adminProfile
+          ),
+          5000,
+          'Profile save'
+        ).catch(() => {});
+      }
+      syncProfileToState(adminProfile);
+      setShowAuthModal(false);
+      resetAuthModalState();
+      notify('success', `Signed in as Administrator (${adminProfile.name}).`);
+      return;
+    }
+
+    // First-time Google user: prompt to choose Regular User or Author
+    setShowAuthModal(true);
+    setPendingGoogleUser({
+      uid: gUser.uid,
+      name: gUser.displayName || email.split('@')[0] || 'Google User',
+      email
+    });
+    setAuthNameInput(gUser.displayName || '');
+    setAuthRoleChoice((prev) => (prev === 'author' ? 'author' : 'user'));
+  };
+
   // ==========================================================================
-  // FIREBASE AUTH & FIRESTORE SYNC
+  // FIREBASE AUTH & FIRESTORE SYNC (INCLUDING REDIRECT RESULT HANDLER)
   // ==========================================================================
   useEffect(() => {
     if (!auth) return;
+
+    getRedirectResult(auth)
+      .then(async (cred) => {
+        if (cred && cred.user && !cred.user.isAnonymous) {
+          setAuthBusy(true);
+          setAuthAction('google');
+          setActionLockMessage('Completing Google sign-in...');
+          try {
+            await resolveGoogleUserProfile(cred.user);
+          } catch (err) {
+            setShowAuthModal(true);
+            setAuthError(formatAuthError(err));
+          } finally {
+            setAuthBusy(false);
+            setAuthAction('');
+            setActionLockMessage('');
+          }
+        }
+      })
+      .catch((err) => {
+        if (err && err.code) {
+          setShowAuthModal(true);
+          setAuthError(formatAuthError(err));
+        }
+      });
+
     return onAuthStateChanged(auth, async (u) => {
       if (!u || u.isAnonymous) {
         setFirebaseUser(null);
@@ -2384,35 +2521,52 @@ export default function App() {
       }
       setFirebaseUser(u);
 
+      let profile = null;
       if (db) {
         try {
           const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid);
-          const snap = await getDoc(userRef);
+          const snap = await withTimeout(getDoc(userRef), 5000, 'Session profile check');
           if (snap.exists()) {
-            const data = snap.data();
-            if (data.status === 'inactive') {
-              await signOut(auth);
-              setCurrentUser(null);
-              notify('error', 'This account has been suspended by an Administrator.');
-              return;
-            }
-            syncProfileToState({ uid: u.uid, ...data });
-          } else if ((u.email || '').toLowerCase() === ADMIN_EMAIL) {
-            const adminProfile = {
-              uid: u.uid,
-              name: u.displayName || 'System Administrator',
-              email: u.email,
-              institution: 'Platform Administration',
-              role: 'admin',
-              status: 'active',
-              authProvider: u.providerData?.[0]?.providerId || 'firebase'
-            };
-            await setDoc(userRef, adminProfile);
-            syncProfileToState(adminProfile);
+            profile = { uid: u.uid, ...snap.data() };
           }
         } catch (err) {
-          console.warn('Could not fetch user profile from Firestore:', err);
+          console.warn('Firestore session check skipped:', err);
         }
+      }
+
+      if (!profile) {
+        profile = loadLocalUserProfile(u.uid);
+      }
+
+      if (profile) {
+        if (profile.status === 'inactive') {
+          await signOut(auth);
+          setCurrentUser(null);
+          notify('error', 'This account has been suspended by an Administrator.');
+          return;
+        }
+        syncProfileToState(profile);
+      } else if ((u.email || '').toLowerCase() === ADMIN_EMAIL) {
+        const adminProfile = {
+          uid: u.uid,
+          name: u.displayName || 'System Administrator',
+          email: u.email,
+          institution: 'Platform Administration',
+          role: 'admin',
+          status: 'active',
+          authProvider: u.providerData?.[0]?.providerId || 'firebase'
+        };
+        if (db) {
+          withTimeout(
+            setDoc(
+              doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid),
+              adminProfile
+            ),
+            5000,
+            'Admin profile save'
+          ).catch(() => {});
+        }
+        syncProfileToState(adminProfile);
       }
     });
   }, []);
@@ -2532,68 +2686,63 @@ export default function App() {
     }
 
     setAuthBusy(true);
+    setAuthAction('google');
+    setActionLockMessage('Waiting for Google Sign-In...');
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, provider);
-      const gUser = cred.user;
-      const email = gUser.email || '';
-
-      if (db) {
-        const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', gUser.uid);
-        const snap = await getDoc(userRef);
-
-        if (snap.exists()) {
-          const existing = snap.data();
-          if (existing.status === 'inactive') {
-            await signOut(auth);
-            setAuthError('This account has been suspended by an Administrator.');
-            return;
-          }
-          syncProfileToState({ uid: gUser.uid, ...existing });
-          setShowAuthModal(false);
-          resetAuthModalState();
-          notify('success', `Signed in with Google as ${existing.name}.`);
-          return;
-        }
-      }
-
-      // Admin bootstrap check
-      if (email.toLowerCase() === ADMIN_EMAIL) {
-        const adminProfile = {
-          uid: gUser.uid,
-          name: gUser.displayName || 'System Administrator',
-          email,
-          institution: 'Platform Administration',
-          role: 'admin',
-          status: 'active',
-          authProvider: 'Google OAuth'
-        };
-        if (db) {
-          await setDoc(
-            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', gUser.uid),
-            adminProfile
-          );
-        }
-        syncProfileToState(adminProfile);
-        setShowAuthModal(false);
-        resetAuthModalState();
-        notify('success', `Signed in as Administrator (${adminProfile.name}).`);
-        return;
-      }
-
-      // First-time Google user: let them choose User or Author role
-      setPendingGoogleUser({
-        uid: gUser.uid,
-        name: gUser.displayName || email.split('@')[0] || 'Google User',
-        email
-      });
-      setAuthNameInput(gUser.displayName || '');
-      setAuthRoleChoice(authTab === 'signup' ? authRoleChoice : 'user');
+      const cred = await withTimeout(
+        signInWithPopup(auth, provider),
+        35000,
+        'Google sign-in popup'
+      );
+      setActionLockMessage('Loading account profile...');
+      await resolveGoogleUserProfile(cred.user);
     } catch (err) {
-      setAuthError(formatAuthError(err));
+      if (err?.code === 'auth/popup-blocked') {
+        setActionLockMessage('Popup blocked. Redirecting to Google...');
+        try {
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch (redirErr) {
+          setAuthError(formatAuthError(redirErr));
+        }
+      } else if (err?.message?.includes('timed out')) {
+        setAuthError(
+          'Google sign-in popup took too long or was blocked. Please allow popups or click "Use Google Redirect" below.'
+        );
+      } else {
+        setAuthError(formatAuthError(err));
+      }
     } finally {
       setAuthBusy(false);
+      setAuthAction('');
+      setActionLockMessage('');
+    }
+  };
+
+  const handleGoogleRedirectLogin = async () => {
+    setAuthError('');
+    if (!auth) {
+      setAuthError(
+        'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in with Google.'
+      );
+      return;
+    }
+    setAuthBusy(true);
+    setAuthAction('google');
+    setActionLockMessage('Redirecting to Google Sign-In...');
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithRedirect(auth, provider);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+      setAuthBusy(false);
+      setAuthAction('');
+      setActionLockMessage('');
     }
   };
 
@@ -2601,6 +2750,8 @@ export default function App() {
     e.preventDefault();
     if (!pendingGoogleUser) return;
     setAuthBusy(true);
+    setAuthAction('google_role');
+    setActionLockMessage('Creating Google account...');
     setAuthError('');
 
     try {
@@ -2616,10 +2767,16 @@ export default function App() {
       };
 
       if (db) {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', profile.uid),
-          profile
-        );
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', profile.uid),
+            profile
+          ),
+          5000,
+          'Save profile'
+        ).catch((err) => {
+          console.warn('Firestore save skipped/timed out, saved locally:', err);
+        });
       }
 
       syncProfileToState(profile);
@@ -2633,6 +2790,8 @@ export default function App() {
       setAuthError(formatAuthError(err));
     } finally {
       setAuthBusy(false);
+      setAuthAction('');
+      setActionLockMessage('');
     }
   };
 
@@ -2654,18 +2813,34 @@ export default function App() {
     }
 
     setAuthBusy(true);
+    setAuthAction('email');
+    setActionLockMessage('Signing in...');
     try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const cred = await withTimeout(
+        signInWithEmailAndPassword(auth, email, password),
+        15000,
+        'Email sign-in'
+      );
       const u = cred.user;
 
       let profile = null;
       if (db) {
-        const snap = await getDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid)
-        );
-        if (snap.exists()) {
-          profile = { uid: u.uid, ...snap.data() };
+        try {
+          const snap = await withTimeout(
+            getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid)),
+            5000,
+            'Profile fetch'
+          );
+          if (snap.exists()) {
+            profile = { uid: u.uid, ...snap.data() };
+          }
+        } catch (err) {
+          console.warn('Firestore profile fetch skipped:', err);
         }
+      }
+
+      if (!profile) {
+        profile = loadLocalUserProfile(u.uid);
       }
 
       if (!profile) {
@@ -2680,10 +2855,14 @@ export default function App() {
           authProvider: 'Email/Password'
         };
         if (db) {
-          await setDoc(
-            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid),
-            profile
-          );
+          withTimeout(
+            setDoc(
+              doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid),
+              profile
+            ),
+            5000,
+            'Profile save'
+          ).catch(() => {});
         }
       }
 
@@ -2701,6 +2880,8 @@ export default function App() {
       setAuthError(formatAuthError(err));
     } finally {
       setAuthBusy(false);
+      setAuthAction('');
+      setActionLockMessage('');
     }
   };
 
@@ -2727,8 +2908,14 @@ export default function App() {
     }
 
     setAuthBusy(true);
+    setAuthAction('signup');
+    setActionLockMessage('Creating account...');
     try {
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      const cred = await withTimeout(
+        createUserWithEmailAndPassword(auth, email, password),
+        15000,
+        'Account creation'
+      );
       await updateProfile(cred.user, { displayName: name });
 
       const safeRole = authRoleChoice === 'author' ? 'author' : 'user';
@@ -2743,10 +2930,16 @@ export default function App() {
       };
 
       if (db) {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', cred.user.uid),
-          profile
-        );
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', cred.user.uid),
+            profile
+          ),
+          5000,
+          'Profile save'
+        ).catch((err) => {
+          console.warn('Firestore save skipped/timed out, saved locally:', err);
+        });
       }
 
       syncProfileToState(profile);
@@ -2760,6 +2953,8 @@ export default function App() {
       setAuthError(formatAuthError(err));
     } finally {
       setAuthBusy(false);
+      setAuthAction('');
+      setActionLockMessage('');
     }
   };
 
@@ -2768,6 +2963,7 @@ export default function App() {
   // ==========================================================================
   const runOptimizationNow = (text = ncRawText, dia = toolDiameter, mach = activeMachine) => {
     setIsProcessing(true);
+    setActionLockMessage('Optimizing NC toolpath...');
     setOptError('');
     setTimeout(() => {
       try {
@@ -2780,8 +2976,9 @@ export default function App() {
         notify('error', err.message);
       } finally {
         setIsProcessing(false);
+        setActionLockMessage('');
       }
-    }, 60);
+    }, 80);
   };
 
   const handleUseOptimizer = (opt) => {
@@ -2861,17 +3058,24 @@ export default function App() {
       savedAt: new Date().toLocaleString('en-US')
     };
 
-    setSavedRuns((prev) => [record, ...prev]);
+    setActionLockMessage('Saving optimized .nc to account...');
+    try {
+      setSavedRuns((prev) => [record, ...prev]);
 
-    if (db && firebaseUser) {
-      try {
-        await addDoc(
-          collection(db, 'artifacts', appId, 'users', firebaseUser.uid, 'saved_nc_runs'),
-          record
-        );
-      } catch (e) {}
+      if (db && firebaseUser) {
+        await withTimeout(
+          addDoc(
+            collection(db, 'artifacts', appId, 'users', firebaseUser.uid, 'saved_nc_runs'),
+            record
+          ),
+          5000,
+          'Save run'
+        ).catch(() => {});
+      }
+      notify('success', `Saved "${record.fileName}" to your account.`);
+    } finally {
+      setActionLockMessage('');
     }
-    notify('success', `Saved "${record.fileName}" to your account.`);
   };
 
   // ==========================================================================
@@ -2947,25 +3151,32 @@ export default function App() {
       createdAt: new Date().toISOString().slice(0, 10)
     };
 
-    if (editingOptId) {
-      setOptimizers((prev) => prev.map((item) => (item.id === editingOptId ? payload : item)));
-      notify('success', `Updated "${payload.name}".`);
-    } else {
-      setOptimizers((prev) => [payload, ...prev]);
-      notify('success', `Published "${payload.name}" to the Home catalog.`);
-    }
+    setActionLockMessage(editingOptId ? 'Updating optimizer...' : 'Publishing optimizer...');
+    try {
+      if (editingOptId) {
+        setOptimizers((prev) => prev.map((item) => (item.id === editingOptId ? payload : item)));
+        notify('success', `Updated "${payload.name}".`);
+      } else {
+        setOptimizers((prev) => [payload, ...prev]);
+        notify('success', `Published "${payload.name}" to the Home catalog.`);
+      }
 
-    if (db && firebaseUser) {
-      try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', payload.id),
-          payload
-        );
-      } catch (err) {}
-    }
+      if (db && firebaseUser) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', payload.id),
+            payload
+          ),
+          5000,
+          'Save optimizer'
+        ).catch(() => {});
+      }
 
-    resetAuthorForm();
-    setActivePage('home');
+      resetAuthorForm();
+      setActivePage('home');
+    } finally {
+      setActionLockMessage('');
+    }
   };
 
   const handleDeleteOptimizer = async (optId) => {
@@ -3025,18 +3236,25 @@ export default function App() {
       ...parsedJson,
       siteTitle: adminTitleDraft.trim() || parsedJson.siteTitle || 'NC Code Optimizer'
     };
-    setSiteConfig(updated);
-    if (updated.defaultToolDiameter) setToolDiameter(Number(updated.defaultToolDiameter));
+    setActionLockMessage('Saving website configuration...');
+    try {
+      setSiteConfig(updated);
+      if (updated.defaultToolDiameter) setToolDiameter(Number(updated.defaultToolDiameter));
 
-    if (db && firebaseUser) {
-      try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main'),
-          updated
-        );
-      } catch (err) {}
+      if (db && firebaseUser) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main'),
+            updated
+          ),
+          5000,
+          'Save site config'
+        ).catch(() => {});
+      }
+      notify('success', 'Website branding and configuration updated.');
+    } finally {
+      setActionLockMessage('');
     }
-    notify('success', 'Website branding and configuration updated.');
   };
 
   const filteredOptimizers = useMemo(() => {
@@ -4282,30 +4500,37 @@ export default function App() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const updatedUser = {
-                  ...currentUser,
-                  name: profileName.trim() || currentUser.name,
-                  institution: profileInstitution.trim()
-                };
-                syncProfileToState(updatedUser);
-                if (db && firebaseUser) {
-                  try {
-                    await setDoc(
-                      doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'user_accounts',
-                        firebaseUser.uid
+                setActionLockMessage('Saving profile...');
+                try {
+                  const updatedUser = {
+                    ...currentUser,
+                    name: profileName.trim() || currentUser.name,
+                    institution: profileInstitution.trim()
+                  };
+                  syncProfileToState(updatedUser);
+                  if (db && firebaseUser) {
+                    await withTimeout(
+                      setDoc(
+                        doc(
+                          db,
+                          'artifacts',
+                          appId,
+                          'public',
+                          'data',
+                          'user_accounts',
+                          firebaseUser.uid
+                        ),
+                        updatedUser,
+                        { merge: true }
                       ),
-                      updatedUser,
-                      { merge: true }
-                    );
-                  } catch (err) {}
+                      5000,
+                      'Save profile'
+                    ).catch(() => {});
+                  }
+                  notify('success', 'Profile updated.');
+                } finally {
+                  setActionLockMessage('');
                 }
-                notify('success', 'Profile updated.');
               }}
               className="space-y-4 text-xs"
             >
@@ -4384,11 +4609,12 @@ export default function App() {
               </div>
               <button
                 type="button"
+                disabled={authBusy}
                 onClick={() => {
                   setShowAuthModal(false);
                   resetAuthModalState();
                 }}
-                className="p-1 text-[#64748B] hover:text-[#0F172A]"
+                className="p-1 text-[#64748B] hover:text-[#0F172A] disabled:opacity-40"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
@@ -4396,9 +4622,21 @@ export default function App() {
             </div>
 
             {authError && (
-              <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] px-3 py-2 rounded-[6px] text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{authError}</span>
+              <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] px-3 py-2 rounded-[6px] text-xs space-y-1.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{authError}</span>
+                </div>
+                {auth && (
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={handleGoogleRedirectLogin}
+                    className="text-[11px] font-semibold underline text-[#1D4ED8] hover:text-[#1E40AF] pl-6"
+                  >
+                    Use Google Redirect Sign-In instead
+                  </button>
+                )}
               </div>
             )}
 
@@ -4415,10 +4653,11 @@ export default function App() {
                   <input
                     type="text"
                     required
+                    disabled={authBusy}
                     value={authNameInput}
                     onChange={(e) => setAuthNameInput(e.target.value)}
                     placeholder="Your display name"
-                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                   />
                 </div>
 
@@ -4428,10 +4667,11 @@ export default function App() {
                   </label>
                   <input
                     type="text"
+                    disabled={authBusy}
                     value={authInstInput}
                     onChange={(e) => setAuthInstInput(e.target.value)}
                     placeholder="e.g., CNC Manufacturing Lab"
-                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                   />
                 </div>
 
@@ -4442,8 +4682,9 @@ export default function App() {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={authBusy}
                       onClick={() => setAuthRoleChoice('user')}
-                      className={`p-3 rounded-[6px] border text-left transition-colors ${
+                      className={`p-3 rounded-[6px] border text-left transition-colors disabled:opacity-50 ${
                         authRoleChoice === 'user'
                           ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
                           : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
@@ -4457,8 +4698,9 @@ export default function App() {
 
                     <button
                       type="button"
+                      disabled={authBusy}
                       onClick={() => setAuthRoleChoice('author')}
-                      className={`p-3 rounded-[6px] border text-left transition-colors ${
+                      className={`p-3 rounded-[6px] border text-left transition-colors disabled:opacity-50 ${
                         authRoleChoice === 'author'
                           ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
                           : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
@@ -4475,9 +4717,10 @@ export default function App() {
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-semibold rounded-[6px]"
+                  className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-semibold rounded-[6px] flex items-center justify-center gap-2"
                 >
-                  {authBusy ? 'Saving...' : 'Complete Account Setup'}
+                  {authBusy && authAction === 'google_role' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{authBusy && authAction === 'google_role' ? 'Saving...' : 'Complete Account Setup'}</span>
                 </button>
               </form>
             ) : (
@@ -4486,11 +4729,12 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <button
                     type="button"
+                    disabled={authBusy}
                     onClick={() => {
                       setAuthTab('signin');
                       setAuthError('');
                     }}
-                    className={`py-2 px-3 rounded-[6px] font-semibold border ${
+                    className={`py-2 px-3 rounded-[6px] font-semibold border disabled:opacity-50 ${
                       authTab === 'signin'
                         ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
                         : 'bg-white text-[#475569] border-[#CBD5E1]'
@@ -4500,11 +4744,12 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    disabled={authBusy}
                     onClick={() => {
                       setAuthTab('signup');
                       setAuthError('');
                     }}
-                    className={`py-2 px-3 rounded-[6px] font-semibold border ${
+                    className={`py-2 px-3 rounded-[6px] font-semibold border disabled:opacity-50 ${
                       authTab === 'signup'
                         ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
                         : 'bg-white text-[#475569] border-[#CBD5E1]'
@@ -4521,8 +4766,18 @@ export default function App() {
                   onClick={handleGoogleLogin}
                   className="w-full py-2.5 px-4 bg-white hover:bg-[#F8FAFC] disabled:opacity-50 text-[#0F172A] border border-[#CBD5E1] text-xs sm:text-sm font-semibold rounded-[6px] flex items-center justify-center gap-2.5"
                 >
-                  <GoogleIcon />
-                  <span>{authTab === 'signin' ? 'Login with Google' : 'Sign up with Google'}</span>
+                  {authBusy && authAction === 'google' ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
+                  ) : (
+                    <GoogleIcon />
+                  )}
+                  <span>
+                    {authBusy && authAction === 'google'
+                      ? 'Connecting to Google...'
+                      : authTab === 'signin'
+                      ? 'Login with Google'
+                      : 'Sign up with Google'}
+                  </span>
                 </button>
 
                 <div className="relative flex items-center py-0.5">
@@ -4538,25 +4793,28 @@ export default function App() {
                     <input
                       type="email"
                       required
+                      disabled={authBusy}
                       value={authEmailInput}
                       onChange={(e) => setAuthEmailInput(e.target.value)}
                       placeholder="Email Address"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
                     <input
                       type="password"
                       required
+                      disabled={authBusy}
                       value={authPasswordInput}
                       onChange={(e) => setAuthPasswordInput(e.target.value)}
                       placeholder="Password"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
                     <button
                       type="submit"
                       disabled={authBusy}
-                      className="w-full py-2.5 px-4 bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-50 text-white font-semibold rounded-[6px]"
+                      className="w-full py-2.5 px-4 bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-50 text-white font-semibold rounded-[6px] flex items-center justify-center gap-2"
                     >
-                      {authBusy ? 'Signing in...' : 'Sign In'}
+                      {authBusy && authAction === 'email' && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>{authBusy && authAction === 'email' ? 'Signing in...' : 'Sign In'}</span>
                     </button>
                     <p className="text-[11px] text-[#64748B] text-center">
                       Guest users can run optimizations without signing in.
@@ -4567,34 +4825,38 @@ export default function App() {
                     <input
                       type="text"
                       required
+                      disabled={authBusy}
                       value={authNameInput}
                       onChange={(e) => setAuthNameInput(e.target.value)}
                       placeholder="Full Name *"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
                     <input
                       type="email"
                       required
+                      disabled={authBusy}
                       value={authEmailInput}
                       onChange={(e) => setAuthEmailInput(e.target.value)}
                       placeholder="Email Address *"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
                     <input
                       type="password"
                       required
                       minLength={6}
+                      disabled={authBusy}
                       value={authPasswordInput}
                       onChange={(e) => setAuthPasswordInput(e.target.value)}
                       placeholder="Password (min. 6 characters) *"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
                     <input
                       type="text"
+                      disabled={authBusy}
                       value={authInstInput}
                       onChange={(e) => setAuthInstInput(e.target.value)}
                       placeholder="Workshop / Laboratory (optional)"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
 
                     <div>
@@ -4604,8 +4866,9 @@ export default function App() {
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
+                          disabled={authBusy}
                           onClick={() => setAuthRoleChoice('user')}
-                          className={`p-2.5 rounded-[6px] border text-left transition-colors ${
+                          className={`p-2.5 rounded-[6px] border text-left transition-colors disabled:opacity-50 ${
                             authRoleChoice === 'user'
                               ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
                               : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
@@ -4616,8 +4879,9 @@ export default function App() {
                         </button>
                         <button
                           type="button"
+                          disabled={authBusy}
                           onClick={() => setAuthRoleChoice('author')}
-                          className={`p-2.5 rounded-[6px] border text-left transition-colors ${
+                          className={`p-2.5 rounded-[6px] border text-left transition-colors disabled:opacity-50 ${
                             authRoleChoice === 'author'
                               ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
                               : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
@@ -4632,9 +4896,10 @@ export default function App() {
                     <button
                       type="submit"
                       disabled={authBusy}
-                      className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-semibold rounded-[6px]"
+                      className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-semibold rounded-[6px] flex items-center justify-center gap-2"
                     >
-                      {authBusy ? 'Creating account...' : 'Create Account'}
+                      {authBusy && authAction === 'signup' && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>{authBusy && authAction === 'signup' ? 'Creating account...' : 'Create Account'}</span>
                     </button>
                   </form>
                 )}
@@ -4644,10 +4909,56 @@ export default function App() {
         </div>
       )}
 
+      {/* =====================================================================
+          GLOBAL SIMPLE LOADING OVERLAY (LOCKS ALL OTHER CONTROLS WHILE BUSY)
+      ===================================================================== */}
+      {(Boolean(actionLockMessage) || authBusy || isProcessing) && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-900/30 backdrop-blur-[1px] flex items-center justify-center p-4 cursor-wait"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="bg-white border border-[#D8DEE6] rounded-[6px] shadow-md px-5 py-4 max-w-xs w-full space-y-3 text-center">
+            <div className="flex items-center justify-center gap-2.5">
+              <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+              <span className="text-xs sm:text-sm font-semibold text-[#0F172A]">
+                {actionLockMessage || 'Processing, please wait...'}
+              </span>
+            </div>
+
+            {authAction === 'google' && (
+              <div className="pt-1 border-t border-[#E2E8F0] flex items-center justify-center gap-3 text-[11px]">
+                <button
+                  type="button"
+                  onClick={handleGoogleRedirectLogin}
+                  className="text-[#1D4ED8] font-medium hover:underline cursor-pointer"
+                >
+                  Use Redirect Login
+                </button>
+                <span className="text-[#CBD5E1]">|</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthBusy(false);
+                    setAuthAction('');
+                    setActionLockMessage('');
+                    setAuthError('Google sign-in was cancelled.');
+                  }}
+                  className="text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Minimal Engineering Footer */}
       <footer className="bg-white border-t border-[#D8DEE6] py-3 px-4 sm:px-6 text-[11px] text-[#64748B]">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 font-mono">
-          <span>{siteConfig.siteTitle}</span>
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 font-mono">
+          <span>Version 1.0.0</span>
+          <span>Created by Farrel Maisoon Maulana.</span>
         </div>
       </footer>
     </div>
