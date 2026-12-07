@@ -2141,115 +2141,90 @@ function AboutAndHelpView({ activeMachine, onEditMachine }) {
       <div className="border-b border-[#E2E8F0] pb-4 space-y-2">
         <h1 className="text-xl font-bold text-[#0F172A]">About &amp; Help</h1>
         <p>
-          <strong className="text-[#0F172A]">NC Code Optimizer</strong> is a browser-based engineering tool for analyzing, simulating, and reducing non-cutting air-time in existing CNC G-code programs (<code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.tap</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.cnc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.ngc</code>). All toolpath parsing, Open-Path ATSP region sequencing, Constraint-Based Dijkstra linking optimization, and 2D backplot rendering execute directly in your browser while preserving 100% of your programmed cutting segments.
+          <strong className="text-[#0F172A]">NC Code Optimizer</strong> is a web-based platform that serves as a unified hub for hosting, discovering, simulating, and running CNC G-code optimizers (<code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.tap</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.cnc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.ngc</code>) created by various authors. The platform is completely machine-agnostic and method-agnostic&mdash;the target machine type, axis configuration, target workpiece geometry, and optimization objectives depend entirely on each optimizer published by its author.
         </p>
         <p>
-          Out of the box, the workspace is configured for a <strong className="text-[#0F172A]">{activeMachine.name}</strong> ({activeMachine.xTravel} &times; {activeMachine.yTravel} &times; {activeMachine.zTravel} mm work envelope, {activeMachine.safeHeight} mm safe height). Every envelope dimension, feedrate cap, spindle speed bound, and collet limit can be customized anytime under{' '}
+          You can configure your own machine work envelope, feedrate limits, spindle speed bounds, safe Z height, and tool collet capacity anytime under{' '}
           <button
             type="button"
             onClick={onEditMachine}
             className="text-[#1D4ED8] font-semibold hover:underline"
           >
             Edit machine
-          </button>
-          .
+          </button>{' '}
+          so that toolpath checks and generated outputs align with the specific CNC equipment you operate.
         </p>
       </div>
 
       <section className="space-y-2.5">
-        <h2 className="text-base font-bold text-[#0F172A]">
-          From Uploaded .nc File to First Cut on the Machine
-        </h2>
+        <h2 className="text-base font-bold text-[#0F172A]">How to Use NC Code Optimizer</h2>
         <ol className="list-decimal pl-5 space-y-2">
           <li>
-            <strong className="text-[#0F172A]">Select an optimizer &amp; upload your NC program.</strong> On the <strong className="text-[#0F172A]">Home</strong> page, choose a published toolpath optimizer and click <strong className="text-[#0F172A]">Use This Optimizer</strong>. Upload your CAM-generated <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file, verify the detected cutter diameter, and review any machine envelope or feedrate warnings.
+            <strong className="text-[#0F172A]">Select an optimizer.</strong> On the <strong className="text-[#0F172A]">Home</strong> page, browse the catalog of published optimizers, review each author&rsquo;s target geometry specification, optimization capability, and sample toolpath preview, then click <strong className="text-[#0F172A]">Use This Optimizer</strong> to open the workspace.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Inspect the 2D Overlay Comparison.</strong> Compare the baseline CAM rapid/retract paths (red dashed lines) against the optimized Open-Path ATSP region sequence (blue dashed arrows) and local linking paths (green solid lines) using the interactive zoom, pan, and playback scrubber.
+            <strong className="text-[#0F172A]">Configure your machine and upload your NC file.</strong> Adjust your machine parameters under <strong className="text-[#0F172A]">Edit machine</strong> if needed, then upload your <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file (or test with the author&rsquo;s Results Optimizer Sample). The cutter diameter is detected automatically from the G-code header when available, or can be entered manually in millimeters.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Hold the stock down properly.</strong> Clamp the workpiece securely to the machine table or fixture plate outside the cutting envelope. For thin sheet stock on desktop routers, use painter&rsquo;s tape and cyanoacrylate glue over a flat sacrificial spoilboard.
+            <strong className="text-[#0F172A]">Run the optimizer and check warnings.</strong> Click <strong className="text-[#0F172A]">Run Optimization</strong> to execute the selected optimizer and generate an updated G-code program. Any part dimensions, cutter sizes, feedrates, or spindle speeds that exceed your configured machine profile limits are flagged immediately.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Mount the cutter &amp; verify stick-out.</strong> Insert the tool shank fully into the collet or tool holder (at least two-thirds of the shank length) and keep stick-out only as long as the deepest pocket requires.
+            <strong className="text-[#0F172A]">Inspect the 2D toolpath simulation.</strong> Use the <strong className="text-[#0F172A]">Overlay Comparison</strong>, <strong className="text-[#0F172A]">Baseline NC</strong>, and <strong className="text-[#0F172A]">Optimized NC</strong> views to inspect and compare the toolpath on the 2D canvas. Scroll to zoom, drag to pan, and use the timeline scrubber to step through the sequence.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Set work coordinate zero (G54).</strong> Jog the cutter to the program origin (<code className="font-mono bg-[#F1F5F9] px-1 rounded">X0 Y0</code>) and touch off <code className="font-mono bg-[#F1F5F9] px-1 rounded">Z0</code> on the top surface of the stock (using a tool setter, probe, or paper feeler).
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Verify safe Z height &amp; run an air cut.</strong> Raise Safe Z in <strong className="text-[#0F172A]">Edit machine</strong> if tall clamps sit inside the part footprint. For newly optimized programs, offset <code className="font-mono bg-[#F1F5F9] px-1 rounded">Z0</code> 10–15 mm above the stock first and verify the full sequence in the air before cutting material.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Run the production cut.</strong> Wear safety glasses, close the machine enclosure, keep a hand near Feed Hold / E-Stop during the first pass, and confirm smooth transitions between cutting regions.
+            <strong className="text-[#0F172A]">Download or save your result.</strong> Download the <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> output directly to your computer, or sign in to save optimization records and files to your account.
           </li>
         </ol>
       </section>
 
       <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Sending the Optimized .nc File to the Machine</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">Before Running on Your CNC Machine</h2>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <strong className="text-[#0F172A]">Industrial VMC Controls (Haas NGC / CHC, Fanuc, Mazak, DMG MORI)</strong> — Transfer the downloaded <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> file via USB flash drive or shop-floor Ethernet/DNC into controller memory and run in Graphics/Dry-Run mode first.
+            <strong className="text-[#0F172A]">Verify work coordinate zero (G54).</strong> Confirm that the workpiece origin (<code className="font-mono bg-[#F1F5F9] px-1 rounded">X0 Y0 Z0</code>) on your machine controller matches the coordinate setup used in your G-code file.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Universal G-code Sender (UGS)</strong> — Free cross-platform sender (Windows, macOS, Linux) with real-time toolpath preview, jogging, probing, and work-zero buttons.
+            <strong className="text-[#0F172A]">Check Safe Z clearance.</strong> Ensure the <strong className="text-[#0F172A]">Safe height above the stock</strong> setting in <strong className="text-[#0F172A]">Edit machine</strong> clears all vises, clamps, and fixtures on your machine table.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Candle &amp; CNCjs</strong> — Lightweight GRBL senders ideal for 3018 desktop routers and Raspberry Pi control stations over USB at 115200 baud.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Offline Hand-Held SD Controller</strong> — Copy the <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file onto the SD card, zero all axes manually, and run an above-stock dry pass since offline pendants do not render a graphical preview.
+            <strong className="text-[#0F172A]">Perform a dry run first.</strong> Always verify generated G-code in your controller&rsquo;s graphics simulator or run an above-stock air cut before machining actual material.
           </li>
         </ul>
       </section>
 
       <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Feeds, Speeds, and Machine Limits in One Minute</h2>
-        <p>
-          Three parameters govern safe material removal: <strong className="text-[#0F172A]">cutting feedrate</strong> (mm/min), <strong className="text-[#0F172A]">axial depth per pass</strong>, and <strong className="text-[#0F172A]">spindle RPM</strong> (<code className="font-mono bg-[#F1F5F9] px-1 rounded">S</code> word). When generating <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code>, any programmed feedrate or spindle speed that exceeds your active machine limits is automatically clamped to your configured maximums.
-        </p>
-        <p>
-          <strong className="text-[#0F172A]">Spindle speed scaling:</strong> Industrial VMCs interpret <code className="font-mono bg-[#F1F5F9] px-1 rounded">S</code> directly in RPM, whereas GRBL controllers scale <code className="font-mono bg-[#F1F5F9] px-1 rounded">S</code> via <code className="font-mono bg-[#F1F5F9] px-1 rounded">$30</code> (maximum spindle speed). Match <strong className="text-[#0F172A]">Spindle maximum</strong> in <strong className="text-[#0F172A]">Edit machine</strong> to your controller&rsquo;s <code className="font-mono bg-[#F1F5F9] px-1 rounded">$30</code> parameter.
-        </p>
-      </section>
-
-      <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Safety Self-Checks &amp; Verification</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">Machine Profiles &amp; Safety Checks</h2>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <strong className="text-[#0F172A]">Cutting Geometry Preservation</strong> — Every programmed <code className="font-mono bg-[#F1F5F9] px-1 rounded">G1/G2/G3</code> cutting segment and cutting depth (<code className="font-mono bg-[#F1F5F9] px-1 rounded">Z</code>) inside each region is preserved intact.
+            <strong className="text-[#0F172A]">Work Envelope Verification:</strong> Compares the overall X, Y, and Z span of the toolpath against your configured machine axis travel limits.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Work Envelope Check</strong> — Part X, Y, and Z spans are verified against your active machine&rsquo;s travel limits and highlighted immediately if any axis exceeds travel.
+            <strong className="text-[#0F172A]">Feedrate &amp; Spindle Guardrails:</strong> Ensures cutting feedrates, plunge rates, and spindle RPM values remain within your configured machine bounds.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Collet &amp; Feedrate Guardrails</strong> — Tool diameter is checked against maximum collet shank capacity, and cutting/plunge feedrates are capped to machine limits.
+            <strong className="text-[#0F172A]">Tool &amp; Collet Check:</strong> Alerts you if the specified cutter diameter exceeds the maximum shank size supported by your machine&rsquo;s collet or tool holder.
           </li>
         </ul>
       </section>
 
       <section className="space-y-2 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Supported Controllers &amp; Dialects</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs font-mono text-[#475569]">
-          <span>&bull; Haas NGC / Classic Haas Control (G53/G43/M6)</span>
-          <span>&bull; Fanuc 0i / 31i ISO G-Code</span>
-          <span>&bull; Mazak MAZATROL SmoothG (EIA/ISO)</span>
-          <span>&bull; DMG MORI Siemens / ISO Mode</span>
-          <span>&bull; Tormach PathPilot (LinuxCNC)</span>
-          <span>&bull; GRBL 1.1 &amp; grblHAL</span>
-          <span>&bull; Mach3 / Mach4 &amp; UCCNC</span>
-          <span>&bull; Generic RS-274 (.nc, .tap, .cnc, .ngc)</span>
-        </div>
+        <h2 className="text-base font-bold text-[#0F172A]">Supported Controllers &amp; Formats</h2>
+        <p>
+          NC Code Optimizer supports standard RS-274 G-code files (<code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.tap</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.cnc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.ngc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.txt</code>) across industrial and desktop CNC controllers, including Haas, Fanuc, Mazak, DMG MORI, Tormach PathPilot, GRBL, and Mach3/Mach4.
+        </p>
       </section>
 
       <section className="space-y-2 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Accounts, Privacy &amp; Workspace Tips</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">Account Roles</h2>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
-            <strong className="text-[#0F172A]">Roles</strong> — <strong className="text-[#0F172A]">Guests</strong> can run optimizations and download <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> files without signing in. <strong className="text-[#0F172A]">Regular Users</strong> can save optimized runs to their account. <strong className="text-[#0F172A]">Authors</strong> can publish and edit toolpath optimizers with sample <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> previews.
+            <strong className="text-[#0F172A]">Guest Users:</strong> Can browse published optimizers, upload <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> files, run 2D simulations, and download <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> files without signing in.
           </li>
           <li>
-            <strong className="text-[#0F172A]">2D Backplot Controls</strong> — Scroll the mouse wheel to zoom in/out, click and drag to pan across the workpiece, click the maximize icon to fit view, or use the timeline scrubber to step through the optimized toolpath sequence.
+            <strong className="text-[#0F172A]">Regular Users:</strong> Can save optimization history and download previously generated <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> files from the <strong className="text-[#0F172A]">Saved .nc</strong> tab, as well as edit their profile.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Authors:</strong> Can publish, edit, and manage their own optimizers on the <strong className="text-[#0F172A]">Home</strong> catalog along with sample <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> toolpath previews.
           </li>
         </ul>
       </section>
