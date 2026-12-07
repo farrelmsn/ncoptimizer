@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  setPersistence,
+  browserLocalPersistence,
   onAuthStateChanged,
   GoogleAuthProvider,
   signInWithPopup,
@@ -10,6 +12,11 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
+  updateEmail,
+  verifyBeforeUpdateEmail,
+  updatePassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   signOut
 } from 'firebase/auth';
 import {
@@ -42,15 +49,16 @@ import {
   Save,
   LogIn,
   LogOut,
-  Cpu,
   ArrowRight,
+  ArrowLeft,
   Sliders,
   X,
-  Loader2
+  Loader2,
+  Camera
 } from 'lucide-react';
 
 // ============================================================================
-// FIREBASE INITIALIZATION (SUPPORTS VITE ENV VARS & RUNTIME CONFIG)
+// FIREBASE INITIALIZATION
 // ============================================================================
 let db = null;
 let auth = null;
@@ -104,6 +112,7 @@ try {
   if (firebaseConfig) {
     const fbApp = initializeApp(firebaseConfig);
     auth = getAuth(fbApp);
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
     db = getFirestore(fbApp);
     appId =
       import.meta.env.VITE_FIREBASE_APP_ID ||
@@ -124,11 +133,14 @@ function formatAuthError(err) {
     return 'Google / Email sign-in is not enabled in Firebase Authentication -> Sign-in method.';
   }
   if (code === 'auth/unauthorized-domain') {
-    return 'This domain is not authorized in Firebase Auth. Add your Vercel domain under Firebase Console -> Authentication -> Settings -> Authorized domains.';
+    return 'This domain is not authorized in Firebase Auth. Add ncoptimizer.vercel.app under Firebase Console -> Authentication -> Settings -> Authorized domains.';
   }
   if (code === 'auth/email-already-in-use') return 'An account with this email already exists. Please sign in instead.';
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
     return 'Invalid email or password.';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Please enter your current password or sign in again before updating email or password.';
   }
   if (code === 'auth/weak-password') return 'Password must be at least 6 characters.';
   if (code === 'auth/invalid-email') return 'Please enter a valid email address.';
@@ -136,8 +148,40 @@ function formatAuthError(err) {
   return err?.message || 'Authentication failed. Please try again.';
 }
 
+function getInitials(name = '') {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function compressProfileImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => reject(new Error('Failed to load selected image.'));
+      img.src = String(ev.target?.result || '');
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 // ============================================================================
-// CURATED CNC MACHINE PRESETS (INDUSTRIAL & DESKTOP MACHINES + HAAS VF-2)
+// CURATED CNC MACHINE PRESETS
 // ============================================================================
 const MACHINE_PRESETS = [
   {
@@ -319,71 +363,36 @@ function loadSavedMachine() {
   return { ...MACHINE_PRESETS[0] };
 }
 
-// ============================================================================
-// AUTOMATIC MACHINE / CONTROLLER DETECTOR FROM UPLOADED .NC FILE
-// ============================================================================
 function detectMachineFromNC(ncText) {
   const upper = ncText.toUpperCase();
   const headerSlice = upper.slice(0, 1500);
 
   if (headerSlice.includes('MINI MILL')) {
-    return {
-      presetId: 'haas-mini-mill',
-      label: 'Haas Mini Mill (Haas NGC/CHC)',
-      reason: 'Header mentions Mini Mill'
-    };
+    return { presetId: 'haas-mini-mill', label: 'Haas Mini Mill (Haas NGC/CHC)' };
   }
   if (
     headerSlice.includes('HAAS') ||
     headerSlice.includes('VF-2') ||
     (upper.includes('G53') && upper.includes('G43') && upper.includes('M6'))
   ) {
-    return {
-      presetId: 'haas-vf2',
-      label: 'Haas VF-2 (Haas NGC / CHC)',
-      reason: 'Detected Haas G53 / G43 / M6 block structure'
-    };
+    return { presetId: 'haas-vf2', label: 'Haas VF-2 (Haas NGC / CHC)' };
   }
   if (headerSlice.includes('MAZAK') || headerSlice.includes('SMOOTH')) {
-    return {
-      presetId: 'mazak-vcn530c',
-      label: 'Mazak VCN-530C (SmoothG / Fanuc)',
-      reason: 'Detected Mazak / SmoothG post header'
-    };
+    return { presetId: 'mazak-vcn530c', label: 'Mazak VCN-530C (SmoothG / Fanuc)' };
   }
   if (headerSlice.includes('DMG') || headerSlice.includes('MORI') || headerSlice.includes('SIEMENS')) {
-    return {
-      presetId: 'dmg-cmx600v',
-      label: 'DMG MORI CMX 600 V',
-      reason: 'Detected DMG MORI / ISO post header'
-    };
+    return { presetId: 'dmg-cmx600v', label: 'DMG MORI CMX 600 V' };
   }
   if (headerSlice.includes('TORMACH') || headerSlice.includes('PATHPILOT')) {
-    return {
-      presetId: 'tormach-1100mx',
-      label: 'Tormach 1100MX (PathPilot)',
-      reason: 'Detected PathPilot post signature'
-    };
+    return { presetId: 'tormach-1100mx', label: 'Tormach 1100MX (PathPilot)' };
   }
   if (headerSlice.includes('SHAPEOKO') || headerSlice.includes('CARBIDE')) {
-    return {
-      presetId: 'shapeoko-pro-xxl',
-      label: 'Shapeoko 4 / Pro XXL (GRBL)',
-      reason: 'Detected Carbide / Shapeoko GRBL header'
-    };
+    return { presetId: 'shapeoko-pro-xxl', label: 'Shapeoko 4 / Pro XXL (GRBL)' };
   }
   if (headerSlice.includes('GRBL') || (!upper.includes('G43') && !upper.includes('M6'))) {
-    return {
-      presetId: 'lunyee-3018-pro-max',
-      label: 'LUNYEE 3018 Pro Max (GRBL)',
-      reason: 'Detected GRBL dialect (no G43/M6 ATC blocks)'
-    };
+    return { presetId: 'lunyee-3018-pro-max', label: 'LUNYEE 3018 Pro Max (GRBL)' };
   }
-  return {
-    presetId: 'haas-vf2',
-    label: 'Haas VF-2 (3-Axis VMC)',
-    reason: 'Standard 3-axis ISO G-code'
-  };
+  return { presetId: 'haas-vf2', label: 'Haas VF-2 (3-Axis VMC)' };
 }
 
 // ============================================================================
@@ -510,77 +519,7 @@ function generateFourPocketManifoldSampleNC() {
 }
 
 // ============================================================================
-// TECHNICAL CAD SVG SCHEMATIC LOGOS
-// ============================================================================
-function FrameworkLogoSVG({ variant = 'two-stage', customUrl = '' }) {
-  if (customUrl) {
-    return (
-      <img
-        src={customUrl}
-        alt="Optimizer Framework Logo"
-        className="w-full h-full object-contain bg-white"
-      />
-    );
-  }
-
-  if (variant === 'atsp-sequencer') {
-    return (
-      <svg viewBox="0 0 240 120" className="w-full h-full bg-[#F8FAFC]">
-        <defs>
-          <pattern id="grid-atsp" width="12" height="12" patternUnits="userSpaceOnUse">
-            <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
-          </pattern>
-        </defs>
-        <rect width="240" height="120" fill="url(#grid-atsp)" />
-        <circle cx="54" cy="36" r="18" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
-        <circle cx="182" cy="34" r="19" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
-        <circle cx="62" cy="84" r="16" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
-        <circle cx="176" cy="84" r="17" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
-        <path d="M 56 54 L 60 68" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
-        <path d="M 78 84 L 159 84" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
-        <path d="M 178 67 L 180 53" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
-        <circle cx="56" cy="54" r="2.4" fill="#B91C1C" />
-        <circle cx="60" cy="68" r="2.4" fill="#15803D" />
-        <circle cx="78" cy="84" r="2.4" fill="#B91C1C" />
-        <circle cx="159" cy="84" r="2.4" fill="#15803D" />
-        <circle cx="178" cy="67" r="2.4" fill="#B91C1C" />
-        <circle cx="180" cy="53" r="2.4" fill="#15803D" />
-        <text x="10" y="113" fontSize="8" fontFamily="monospace" fill="#475569">
-          OPEN-PATH ATSP REGION SEQUENCER
-        </text>
-      </svg>
-    );
-  }
-
-  return (
-    <svg viewBox="0 0 240 120" className="w-full h-full bg-[#F8FAFC]">
-      <defs>
-        <pattern id="grid-2s" width="12" height="12" patternUnits="userSpaceOnUse">
-          <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#E2E8F0" strokeWidth="0.6" />
-        </pattern>
-      </defs>
-      <rect width="240" height="120" fill="url(#grid-2s)" />
-      <polygon points="18,22 88,18 96,54 74,88 22,82" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
-      <polygon points="28,30 78,27 84,50 68,78 30,73" fill="none" stroke="#64748B" strokeWidth="0.9" />
-      <polyline points="42,46 58,36 74,48" fill="none" stroke="#15803D" strokeWidth="1.8" />
-      <circle cx="42" cy="46" r="2.3" fill="#B91C1C" />
-      <circle cx="74" cy="48" r="2.3" fill="#15803D" />
-      <circle cx="68" cy="78" r="2.5" fill="#B91C1C" />
-
-      <polygon points="134,26 218,20 222,86 150,92 126,62" fill="#EFF6FF" stroke="#334155" strokeWidth="1.2" />
-      <polygon points="144,35 208,30 211,76 156,81 138,58" fill="none" stroke="#64748B" strokeWidth="0.9" />
-      <circle cx="144" cy="35" r="2.5" fill="#15803D" />
-
-      <path d="M 68 78 L 144 35" stroke="#1D4ED8" strokeWidth="1.7" strokeDasharray="4 2" />
-      <text x="10" y="113" fontSize="8" fontFamily="monospace" fill="#475569">
-        TWO-STAGE: OPEN-PATH ATSP + DIJKSTRA
-      </text>
-    </svg>
-  );
-}
-
-// ============================================================================
-// UNIVERSAL G-CODE (.NC) PARSER, MACHINE LIMIT CHECKER & OPTIMIZER ENGINE
+// G-CODE PARSER, ARC DISCRETIZATION & OPTIMIZER ENGINE
 // ============================================================================
 function extractToolDiameterFromNC(ncText) {
   const match = ncText.match(/\(.*?\bD\s*=\s*(\d+(?:\.\d+)?)/i);
@@ -640,6 +579,230 @@ function discretizeArcPoints(mode, x1, y1, z1, x2, y2, z2, iVal, jVal, rVal) {
     });
   }
   return pts;
+}
+
+// ============================================================================
+// HOME CARD TOOLPATH PREVIEW (RENDERS UPLOADED RESULTS OPTIMIZER SAMPLE .NC)
+// ============================================================================
+function OptimizerSampleToolpathPreview({ ncText }) {
+  const preview = useMemo(() => {
+    if (!ncText || !ncText.trim()) return null;
+    const rawLines = ncText.split(/\r?\n/);
+    const moves = [];
+    let curX = 0;
+    let curY = 0;
+    let curZ = 15;
+    let motionMode = 'G0';
+    let isIncremental = false;
+    let unitScale = 1.0;
+    let hasXYInit = false;
+    const tokenRegex = /([XYZIJKRG])([+-]?\d*\.?\d+)/gi;
+
+    rawLines.forEach((rawLine) => {
+      const clean = rawLine.replace(/\(.*?\)/g, '').trim();
+      if (!clean || clean === '%' || clean.startsWith('O') || clean.includes('G53')) return;
+
+      let targetX = curX;
+      let targetY = curY;
+      let targetZ = curZ;
+      let dX = 0;
+      let dY = 0;
+      let dZ = 0;
+      let hasX = false;
+      let hasY = false;
+      let hasZ = false;
+      let iVal = 0;
+      let jVal = 0;
+      let rVal = null;
+
+      let match;
+      tokenRegex.lastIndex = 0;
+      while ((match = tokenRegex.exec(clean)) !== null) {
+        const letter = match[1].toUpperCase();
+        const val = parseFloat(match[2]);
+        if (letter === 'G') {
+          if (val === 0) motionMode = 'G0';
+          else if (val === 1) motionMode = 'G1';
+          else if (val === 2) motionMode = 'G2';
+          else if (val === 3) motionMode = 'G3';
+          else if (val === 90) isIncremental = false;
+          else if (val === 91) isIncremental = true;
+          else if (val === 20) unitScale = 25.4;
+          else if (val === 21) unitScale = 1.0;
+        } else if (letter === 'X') {
+          hasX = true;
+          dX = val * unitScale;
+        } else if (letter === 'Y') {
+          hasY = true;
+          dY = val * unitScale;
+        } else if (letter === 'Z') {
+          hasZ = true;
+          dZ = val * unitScale;
+        } else if (letter === 'I') {
+          iVal = val * unitScale;
+        } else if (letter === 'J') {
+          jVal = val * unitScale;
+        } else if (letter === 'R') {
+          rVal = val * unitScale;
+        }
+      }
+
+      if (!hasX && !hasY && !hasZ) return;
+
+      if (isIncremental) {
+        targetX = curX + dX;
+        targetY = curY + dY;
+        targetZ = curZ + dZ;
+      } else {
+        if (hasX) targetX = dX;
+        if (hasY) targetY = dY;
+        if (hasZ) targetZ = dZ;
+      }
+
+      if (!hasXYInit && (hasX || hasY)) {
+        curX = targetX;
+        curY = targetY;
+        hasXYInit = true;
+        return;
+      }
+
+      const pts =
+        motionMode === 'G2' || motionMode === 'G3'
+          ? [
+              { x: curX, y: curY },
+              ...discretizeArcPoints(
+                motionMode,
+                curX,
+                curY,
+                curZ,
+                targetX,
+                targetY,
+                targetZ,
+                iVal,
+                jVal,
+                rVal
+              )
+            ]
+          : [
+              { x: curX, y: curY },
+              { x: targetX, y: targetY }
+            ];
+
+      if (Math.hypot(targetX - curX, targetY - curY) > 1e-4 || motionMode === 'G2' || motionMode === 'G3') {
+        moves.push({
+          mode: motionMode,
+          z1: curZ,
+          z2: targetZ,
+          pts
+        });
+      }
+
+      curX = targetX;
+      curY = targetY;
+      curZ = targetZ;
+    });
+
+    if (moves.length === 0) return null;
+
+    const allX = [];
+    const allY = [];
+    const allZ = [];
+    moves.forEach((m) => {
+      allZ.push(m.z1, m.z2);
+      m.pts.forEach((p) => {
+        allX.push(p.x);
+        allY.push(p.y);
+      });
+    });
+
+    const minX = Math.min(...allX);
+    const maxX = Math.max(...allX);
+    const minY = Math.min(...allY);
+    const maxY = Math.max(...allY);
+    const minZ = Math.min(...allZ);
+    const maxZ = Math.max(...allZ);
+    const cutZThreshold = minZ < 0 ? minZ * 0.25 : minZ + (maxZ - minZ) * 0.25;
+
+    const W = 360;
+    const H = 148;
+    const pad = 18;
+    const spanX = Math.max(5, maxX - minX);
+    const spanY = Math.max(5, maxY - minY);
+    const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanY);
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+
+    const mapPt = (x, y) => ({
+      sx: W / 2 + (x - midX) * scale,
+      sy: H / 2 - (y - midY) * scale
+    });
+
+    const cuttingPaths = [];
+    const rapidPaths = [];
+    moves.forEach((m) => {
+      const isCutting = m.mode !== 'G0' && m.z1 <= cutZThreshold + 0.02 && m.z2 <= cutZThreshold + 0.02;
+      const d = m.pts
+        .map((pt, idx) => {
+          const { sx, sy } = mapPt(pt.x, pt.y);
+          return `${idx === 0 ? 'M' : 'L'} ${sx.toFixed(1)} ${sy.toFixed(1)}`;
+        })
+        .join(' ');
+      if (isCutting) cuttingPaths.push(d);
+      else rapidPaths.push(d);
+    });
+
+    const startPt = mapPt(moves[0].pts[0].x, moves[0].pts[0].y);
+    const lastMove = moves[moves.length - 1];
+    const endPt = mapPt(
+      lastMove.pts[lastMove.pts.length - 1].x,
+      lastMove.pts[lastMove.pts.length - 1].y
+    );
+
+    return { cuttingPaths, rapidPaths, startPt, endPt };
+  }, [ncText]);
+
+  if (!preview) {
+    return (
+      <div className="w-full h-full bg-[#F8FAFC] flex items-center justify-center text-[11px] font-mono text-[#64748B]">
+        No valid XY toolpath coordinates in sample .nc
+      </div>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 360 148" className="w-full h-full bg-[#F8FAFC] block">
+      <defs>
+        <pattern id="sample-cad-grid" width="14" height="14" patternUnits="userSpaceOnUse">
+          <path d="M 14 0 L 0 0 0 14" fill="none" stroke="#E2E8F0" strokeWidth="0.65" />
+        </pattern>
+      </defs>
+      <rect width="360" height="148" fill="url(#sample-cad-grid)" />
+      {preview.rapidPaths.map((d, idx) => (
+        <path
+          key={`r-${idx}`}
+          d={d}
+          fill="none"
+          stroke="#1D4ED8"
+          strokeWidth="1.25"
+          strokeDasharray="4 2.5"
+          opacity="0.85"
+        />
+      ))}
+      {preview.cuttingPaths.map((d, idx) => (
+        <path
+          key={`c-${idx}`}
+          d={d}
+          fill="none"
+          stroke="#1E293B"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+      <circle cx={preview.startPt.sx} cy={preview.startPt.sy} r="3" fill="#15803D" />
+      <circle cx={preview.endPt.sx} cy={preview.endPt.sy} r="3" fill="#DC2626" />
+    </svg>
+  );
 }
 
 function parseAndOptimizeNC(ncText, config = {}) {
@@ -886,7 +1049,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
     });
   });
 
-  // Baseline Tool Travel Between Cutting Regions
   const betweenRegionMovesBaseline = [];
   for (let i = 0; i < regions.length - 1; i++) {
     const rA = regions[i];
@@ -907,7 +1069,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
     });
   }
 
-  // Stage 1: Open-Path ATSP (Directed Euclidean Cost Matrix, Fixed Start, Free End)
   let optimizedOrder = regions.map((_, idx) => idx);
   if (regions.length > 2) {
     const nReg = regions.length;
@@ -988,7 +1149,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
     });
   }
 
-  // Stage 2: Direct Linking & Constraint-Based Dijkstra
   let optimizedLinkingDist = 0;
   let directLinkCount = 0;
   let dijkstraLinkCount = 0;
@@ -1121,7 +1281,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
   const totalReductionPct =
     baselineTotalNonCutting > 0 ? (totalSaving / baselineTotalNonCutting) * 100 : 0;
 
-  // Build ordered timeline for 0-100% scrubber playback
   const optimizedTimeline = [];
   optimizedOrder.forEach((regIdx, stepIdx) => {
     const reg = regions[regIdx];
@@ -1158,7 +1317,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
     });
   });
 
-  // Reconstruct valid NC G-code respecting active machine limits & Safe Height
   const f = (v) => v.toFixed(3);
   const cappedS =
     spindleValues.length > 0
@@ -1245,7 +1403,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
   outNC.push(`N${ln + 10} M30`);
   outNC.push('%');
 
-  // Compute exact workpiece bounds
   const allX = [];
   const allY = [];
   segments.forEach((s) => {
@@ -1266,7 +1423,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
     maxZ
   };
 
-  // Validate against active Machine Profile Limits
   const warnings = [];
   const spanX = bounds.maxX - bounds.minX;
   const spanY = bounds.maxY - bounds.minY;
@@ -1346,9 +1502,6 @@ function parseAndOptimizeNC(ncText, config = {}) {
   };
 }
 
-// ============================================================================
-// DYNAMIC ANALYSIS TEMPLATE MAPPER
-// ============================================================================
 function buildDynamicMetricRows(metricLabels, result) {
   if (!result) return [];
   const labels =
@@ -1454,8 +1607,7 @@ const INITIAL_OPTIMIZERS = [
     name: 'Two-Stage NC-Based Non-Cutting Optimizer',
     authorName: 'Farrel Maisoon Maulana',
     authorEmail: 'farrel.maulana@cnc-research.id',
-    logoVariant: 'two-stage',
-    logoUrl: '',
+    authorPhotoUrl: '',
     geometrySpec: 'Asymmetric multi-pocket geometry (2D contour-parallel pocket milling)',
     optimizationCapability:
       'Optimizes Tool Travel Between Cutting Regions using Open-Path ATSP (OR-Tools) and Toolpath Linking Movements using Direct Linking and Constraint-Based Dijkstra while preserving programmed cutting segments',
@@ -1467,7 +1619,7 @@ const INITIAL_OPTIMIZERS = [
       'Cutting Regions'
     ],
     sampleKey: 'valvebody',
-    sampleFileName: 'Lower_Valve_Body_Asymmetric.nc',
+    sampleFileName: 'Lower_Valve_Body_Results_Sample.nc',
     packageFileName: 'TwoStage_NC_Framework_v3.0.zip',
     createdAt: '2026-12-01'
   },
@@ -1476,8 +1628,7 @@ const INITIAL_OPTIMIZERS = [
     name: 'Open-Path ATSP Region Sequencer',
     authorName: 'Farrel Maisoon Maulana',
     authorEmail: 'farrel.maulana@cnc-research.id',
-    logoVariant: 'atsp-sequencer',
-    logoUrl: '',
+    authorPhotoUrl: '',
     geometrySpec: 'Multi-pocket and multi-island 2D milling operations with disjoint regions',
     optimizationCapability:
       'Reorders cutting region visit sequences via directed Euclidean exit-to-entry cost matrix without returning to the initial region',
@@ -1488,7 +1639,7 @@ const INITIAL_OPTIMIZERS = [
       'Cutting Regions'
     ],
     sampleKey: 'fourpocket',
-    sampleFileName: 'Four_Pocket_Manifold_Haas.nc',
+    sampleFileName: 'Four_Pocket_Manifold_Results_Sample.nc',
     packageFileName: 'OpenPath_ATSP_Sequencer_v1.4.zip',
     createdAt: '2026-11-28'
   }
@@ -1500,6 +1651,7 @@ const INITIAL_ACCOUNTS = [
     name: 'System Administrator',
     email: 'admin@nccodeoptimizer.org',
     institution: 'CNC Manufacturing Systems Lab',
+    photoURL: '',
     role: 'admin',
     status: 'active',
     authProvider: 'Google OAuth'
@@ -1509,6 +1661,7 @@ const INITIAL_ACCOUNTS = [
     name: 'Farrel Maisoon Maulana',
     email: 'farrel.maulana@cnc-research.id',
     institution: 'Mechanical Engineering — CNC Toolpath Research',
+    photoURL: '',
     role: 'author',
     status: 'active',
     authProvider: 'Google OAuth'
@@ -1518,44 +1671,13 @@ const INITIAL_ACCOUNTS = [
     name: 'Budi Santoso',
     email: 'budi.cnc@workshop.id',
     institution: 'Haas VF-2 Production Cell',
+    photoURL: '',
     role: 'user',
     status: 'active',
     authProvider: 'Email/Password'
   }
 ];
 
-const CAPABILITY_EXAMPLES = [
-  'Optimizes Tool Travel Between Cutting Regions using Open-Path ATSP and Toolpath Linking Movements using Direct Linking and Constraint-Based Dijkstra while preserving programmed cutting segments',
-  'Reorders cutting region visit sequences via directed Euclidean exit-to-entry cost matrix without returning to the initial region',
-  'Minimizes G0 rapid air-time and Z-retract transitions across multi-island contour loops'
-];
-
-const GEOMETRY_EXAMPLES = [
-  'Asymmetric multi-pocket geometry (2D contour-parallel pocket milling)',
-  'Multi-pocket and multi-island 2D milling operations with disjoint regions',
-  'High-density array and multi-region pocket plates'
-];
-
-const METRIC_TEMPLATE_PRESETS = [
-  {
-    label: 'Two-Stage Research Template',
-    value:
-      'Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm), Cutting Segments, Cutting Regions'
-  },
-  {
-    label: 'Open-Path ATSP Template',
-    value:
-      'Tool Travel Between Cutting Regions (mm), Total Non-Cutting Travel (mm), Non-Cutting Reduction (%), Cutting Regions'
-  },
-  {
-    label: 'Minimal Distance Template',
-    value: 'Total Non-Cutting Travel (mm), Programmed Cutting Distance (mm), Non-Cutting Reduction (%)'
-  }
-];
-
-// ============================================================================
-// GOOGLE BRAND G ICON
-// ============================================================================
 function GoogleIcon() {
   return (
     <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -1586,9 +1708,7 @@ function YourMachineModal({ isOpen, onClose, activeMachine, onSaveMachine }) {
   const [draft, setDraft] = useState(activeMachine);
 
   useEffect(() => {
-    if (isOpen) {
-      setDraft(activeMachine);
-    }
+    if (isOpen) setDraft(activeMachine);
   }, [isOpen, activeMachine]);
 
   if (!isOpen) return null;
@@ -1610,10 +1730,7 @@ function YourMachineModal({ isOpen, onClose, activeMachine, onSaveMachine }) {
   };
 
   const updateField = (key, val) => {
-    setDraft((prev) => ({
-      ...prev,
-      [key]: val
-    }));
+    setDraft((prev) => ({ ...prev, [key]: val }));
   };
 
   const handleSubmit = (e) => {
@@ -1656,9 +1773,7 @@ function YourMachineModal({ isOpen, onClose, activeMachine, onSaveMachine }) {
                 </option>
               ))}
             </select>
-            <p className="text-[11.5px] text-[#475569] leading-relaxed">
-              {draft.description}
-            </p>
+            <p className="text-[11.5px] text-[#475569] leading-relaxed">{draft.description}</p>
           </div>
 
           <div className="space-y-1.5">
@@ -1676,7 +1791,6 @@ function YourMachineModal({ isOpen, onClose, activeMachine, onSaveMachine }) {
             <div className="text-[11px] font-bold tracking-wider uppercase text-[#475569]">
               WORK ENVELOPE
             </div>
-
             {[
               { label: 'X travel', key: 'xTravel', unit: 'mm' },
               { label: 'Y travel', key: 'yTravel', unit: 'mm' },
@@ -1704,136 +1818,31 @@ function YourMachineModal({ isOpen, onClose, activeMachine, onSaveMachine }) {
             <div className="text-[11px] font-bold tracking-wider uppercase text-[#475569]">
               LIMITS
             </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-4">
-                <label className="text-[#0F172A] font-medium">Fastest cutting feed</label>
+            {[
+              { label: 'Fastest cutting feed', key: 'maxCutFeed', unit: 'mm/min' },
+              { label: 'Fastest plunge', key: 'maxPlungeFeed', unit: 'mm/min' },
+              { label: 'Rapid rate', key: 'rapidRate', unit: 'mm/min' },
+              { label: 'Spindle maximum', key: 'spindleMax', unit: 'rpm' },
+              { label: 'Spindle minimum', key: 'spindleMin', unit: 'rpm' },
+              { label: 'Safe height above the stock', key: 'safeHeight', unit: 'mm' },
+              { label: 'Largest shank the collet holds', key: 'maxShank', unit: 'mm' }
+            ].map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-4">
+                <label className="text-[#0F172A] font-medium">{item.label}</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="number"
                     step="any"
-                    min="1"
+                    min="0"
                     required
-                    value={draft.maxCutFeed}
-                    onChange={(e) => updateField('maxCutFeed', Number(e.target.value))}
+                    value={draft[item.key]}
+                    onChange={(e) => updateField(item.key, Number(e.target.value))}
                     className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
                   />
-                  <span className="w-12 text-[#475569]">mm/min</span>
+                  <span className="w-12 text-[#475569]">{item.unit}</span>
                 </div>
               </div>
-              <p className="text-[11px] text-[#64748B] mt-0.5">Every feed is capped here.</p>
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <label className="text-[#0F172A] font-medium">Fastest plunge</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  step="any"
-                  min="1"
-                  required
-                  value={draft.maxPlungeFeed}
-                  onChange={(e) => updateField('maxPlungeFeed', Number(e.target.value))}
-                  className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
-                />
-                <span className="w-12 text-[#475569]">mm/min</span>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-4">
-                <label className="text-[#0F172A] font-medium">Rapid rate</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    step="any"
-                    min="1"
-                    required
-                    value={draft.rapidRate}
-                    onChange={(e) => updateField('rapidRate', Number(e.target.value))}
-                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
-                  />
-                  <span className="w-12 text-[#475569]">mm/min</span>
-                </div>
-              </div>
-              <p className="text-[11px] text-[#64748B] mt-0.5">
-                Only used for the time estimate (controller rapid parameters set the real one).
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-4">
-                <label className="text-[#0F172A] font-medium">Spindle maximum</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    step="1"
-                    min="1"
-                    required
-                    value={draft.spindleMax}
-                    onChange={(e) => updateField('spindleMax', Number(e.target.value))}
-                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
-                  />
-                  <span className="w-12 text-[#475569]">rpm</span>
-                </div>
-              </div>
-              <p className="text-[11px] text-[#64748B] mt-0.5">
-                The S word is capped here.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <label className="text-[#0F172A] font-medium">Spindle minimum</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
-                  required
-                  value={draft.spindleMin}
-                  onChange={(e) => updateField('spindleMin', Number(e.target.value))}
-                  className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
-                />
-                <span className="w-12 text-[#475569]">rpm</span>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-4">
-                <label className="text-[#0F172A] font-medium">Safe height above the stock</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0.5"
-                    required
-                    value={draft.safeHeight}
-                    onChange={(e) => updateField('safeHeight', Number(e.target.value))}
-                    className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
-                  />
-                  <span className="w-12 text-[#475569]">mm</span>
-                </div>
-              </div>
-              <p className="text-[11px] text-[#64748B] mt-0.5">
-                All sideways rapids happen here. Raise it to clear clamps.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <label className="text-[#0F172A] font-medium">Largest shank the collet holds</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  step="0.001"
-                  min="0.5"
-                  required
-                  value={draft.maxShank}
-                  onChange={(e) => updateField('maxShank', Number(e.target.value))}
-                  className="w-32 px-3 py-1.5 text-right font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-[#F1F5F9] focus:bg-white focus:outline-none focus:border-[#1D4ED8]"
-                />
-                <span className="w-12 text-[#475569]">mm</span>
-              </div>
-            </div>
+            ))}
           </div>
 
           <div className="space-y-1.5 pt-2 border-t border-[#E2E8F0]">
@@ -1977,12 +1986,7 @@ function ToolpathBackplotCanvas({
       ctx.strokeStyle = '#B45309';
       ctx.lineWidth = 1.3;
       ctx.setLineDash([6, 4]);
-      ctx.strokeRect(
-        topLeft.sx,
-        topLeft.sy,
-        botRight.sx - topLeft.sx,
-        botRight.sy - topLeft.sy
-      );
+      ctx.strokeRect(topLeft.sx, topLeft.sy, botRight.sx - topLeft.sx, botRight.sy - topLeft.sy);
       ctx.setLineDash([]);
       ctx.fillStyle = '#B45309';
       ctx.font = '10px monospace';
@@ -2274,7 +2278,7 @@ function ToolpathBackplotCanvas({
 // MAIN APPLICATION COMPONENT: NC CODE OPTIMIZER
 // ============================================================================
 export default function App() {
-  // Navigation & Site Configuration (Defaults to uploaded /nc-logo.png, NO subtitle)
+  // Navigation & Site Configuration (Workspace only opens on "Use This Optimizer")
   const [activePage, setActivePage] = useState('home'); // 'home' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile'
   const [siteConfig, setSiteConfig] = useState({
     siteTitle: 'NC Code Optimizer',
@@ -2283,26 +2287,26 @@ export default function App() {
     maxUploadMb: 25
   });
 
-  // Active Machine Profile (Persisted in localStorage, defaults to Haas VF-2)
   const [activeMachine, setActiveMachine] = useState(() => loadSavedMachine());
   const [isMachineModalOpen, setIsMachineModalOpen] = useState(false);
 
   // Auth & User State
   const [firebaseUser, setFirebaseUser] = useState(null);
-  const [currentUser, setCurrentUser] = useState(null); // null = Guest User
+  const [currentUser, setCurrentUser] = useState(null);
   const [accounts, setAccounts] = useState(INITIAL_ACCOUNTS);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authTab, setAuthTab] = useState('signin'); // 'signin' | 'signup'
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
-  const [authAction, setAuthAction] = useState(''); // '' | 'google' | 'email' | 'signup' | 'google_role'
+  const [authAction, setAuthAction] = useState('');
   const [actionLockMessage, setActionLockMessage] = useState('');
   const [authEmailInput, setAuthEmailInput] = useState('');
   const [authPasswordInput, setAuthPasswordInput] = useState('');
   const [authNameInput, setAuthNameInput] = useState('');
   const [authInstInput, setAuthInstInput] = useState('');
-  const [authRoleChoice, setAuthRoleChoice] = useState('user'); // 'user' | 'author'
+  const [authRoleChoice, setAuthRoleChoice] = useState('user');
   const [pendingGoogleUser, setPendingGoogleUser] = useState(null);
+  const isManualAuthFlowRef = useRef(false);
 
   // Catalog Optimizers & Saved User Runs
   const [optimizers, setOptimizers] = useState(INITIAL_OPTIMIZERS);
@@ -2310,8 +2314,8 @@ export default function App() {
   const [savedRuns, setSavedRuns] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Simplified Workspace State (ONLY NC File Upload + Tool Diameter)
-  const [ncFileName, setNcFileName] = useState('Lower_Valve_Body_Asymmetric.nc');
+  // Workspace State
+  const [ncFileName, setNcFileName] = useState('Lower_Valve_Body_Results_Sample.nc');
   const [ncRawText, setNcRawText] = useState(() => generateValveBodySampleNC());
   const [toolDiameter, setToolDiameter] = useState(3.0);
   const [optResult, setOptResult] = useState(null);
@@ -2326,23 +2330,25 @@ export default function App() {
   const [progressPct, setProgressPct] = useState(100);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // Author Publish / Edit Form State
+  // Author Publish / Edit Form State (No default presets or pre-filled strings)
   const [editingOptId, setEditingOptId] = useState(null);
   const [formOptName, setFormOptName] = useState('');
   const [formAuthorName, setFormAuthorName] = useState('');
   const [formGeometrySpec, setFormGeometrySpec] = useState('');
   const [formOptCapability, setFormOptCapability] = useState('');
-  const [formAnalysisMetricsText, setFormAnalysisMetricsText] = useState(
-    'Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm), Cutting Segments, Cutting Regions'
-  );
+  const [formAnalysisMetricsText, setFormAnalysisMetricsText] = useState('');
   const [formPackageFile, setFormPackageFile] = useState('');
   const [formSampleFileName, setFormSampleFileName] = useState('');
   const [formSampleContent, setFormSampleContent] = useState('');
-  const [formLogoUrl, setFormLogoUrl] = useState('');
 
-  // Profile State
+  // Edit Profile State
   const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
   const [profileInstitution, setProfileInstitution] = useState('');
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState('');
+  const [profileCurrentPassword, setProfileCurrentPassword] = useState('');
+  const [profileNewPassword, setProfileNewPassword] = useState('');
+  const [profileConfirmPassword, setProfileConfirmPassword] = useState('');
 
   // Admin Settings Draft
   const [adminTitleDraft, setAdminTitleDraft] = useState(siteConfig.siteTitle);
@@ -2358,7 +2364,6 @@ export default function App() {
     )
   );
 
-  // Clean Toast Banner
   const [toast, setToast] = useState(null);
   const notify = (type, text) => {
     setToast({ type, text });
@@ -2367,33 +2372,31 @@ export default function App() {
     }, 4500);
   };
 
-  // ==========================================================================
-  // MACHINE SAVE & DETECTION MEMO
-  // ==========================================================================
   const handleSaveMachineProfile = (updatedMachine) => {
     setActiveMachine(updatedMachine);
     try {
       localStorage.setItem(MACHINE_STORAGE_KEY, JSON.stringify(updatedMachine));
     } catch (e) {}
-    runOptimizationNow(ncRawText, toolDiameter, updatedMachine);
+    if (activePage === 'workspace') {
+      runOptimizationNow(ncRawText, toolDiameter, updatedMachine);
+    }
     notify('success', `Active machine set to "${updatedMachine.name}".`);
   };
 
   const detectedMachineInfo = useMemo(() => detectMachineFromNC(ncRawText), [ncRawText]);
 
-  // ==========================================================================
-  // HELPER: LOAD / SAVE USER PROFILE IN FIRESTORE
-  // ==========================================================================
   const syncProfileToState = (profile) => {
     saveLocalUserProfile(profile);
     setCurrentUser(profile);
     setProfileName(profile.name || '');
+    setProfileEmail(profile.email || '');
     setProfileInstitution(profile.institution || '');
+    setProfilePhotoUrl(profile.photoURL || '');
     setAccounts((prev) => {
       const idx = prev.findIndex((a) => a.uid === profile.uid || a.email === profile.email);
       if (idx >= 0) {
         const next = [...prev];
-        next[idx] = profile;
+        next[idx] = { ...next[idx], ...profile };
         return next;
       }
       return [profile, ...prev];
@@ -2413,6 +2416,7 @@ export default function App() {
 
   const resolveGoogleUserProfile = async (gUser) => {
     const email = gUser.email || '';
+    const googlePhoto = gUser.photoURL || '';
 
     let existing = null;
     if (db) {
@@ -2437,10 +2441,14 @@ export default function App() {
         setAuthError('This account has been suspended by an Administrator.');
         return;
       }
-      syncProfileToState(existing);
+      const merged = {
+        ...existing,
+        photoURL: existing.photoURL || googlePhoto
+      };
+      syncProfileToState(merged);
       setShowAuthModal(false);
       resetAuthModalState();
-      notify('success', `Signed in with Google as ${existing.name}.`);
+      notify('success', `Signed in with Google as ${merged.name}.`);
       return;
     }
 
@@ -2450,6 +2458,7 @@ export default function App() {
         name: gUser.displayName || 'System Administrator',
         email,
         institution: 'Platform Administration',
+        photoURL: googlePhoto,
         role: 'admin',
         status: 'active',
         authProvider: 'Google OAuth'
@@ -2471,104 +2480,120 @@ export default function App() {
       return;
     }
 
-    // First-time Google user: prompt to choose Regular User or Author
     setShowAuthModal(true);
     setPendingGoogleUser({
       uid: gUser.uid,
       name: gUser.displayName || email.split('@')[0] || 'Google User',
-      email
+      email,
+      photoURL: googlePhoto
     });
     setAuthNameInput(gUser.displayName || '');
     setAuthRoleChoice((prev) => (prev === 'author' ? 'author' : 'user'));
   };
 
   // ==========================================================================
-  // FIREBASE AUTH & FIRESTORE SYNC (INCLUDING REDIRECT RESULT HANDLER)
+  // FIREBASE AUTH & FIRESTORE SYNC
   // ==========================================================================
   useEffect(() => {
     if (!auth) return;
 
-    getRedirectResult(auth)
-      .then(async (cred) => {
-        if (cred && cred.user && !cred.user.isAnonymous) {
+    let unsubAuth = () => {};
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const cred = await getRedirectResult(auth);
+        if (!cancelled && cred && cred.user && !cred.user.isAnonymous) {
+          isManualAuthFlowRef.current = true;
           setAuthBusy(true);
           setAuthAction('google');
           setActionLockMessage('Completing Google sign-in...');
           try {
+            setFirebaseUser(cred.user);
             await resolveGoogleUserProfile(cred.user);
           } catch (err) {
             setShowAuthModal(true);
             setAuthError(formatAuthError(err));
           } finally {
+            isManualAuthFlowRef.current = false;
             setAuthBusy(false);
             setAuthAction('');
             setActionLockMessage('');
           }
         }
-      })
-      .catch((err) => {
-        if (err && err.code) {
+      } catch (err) {
+        if (!cancelled && err && err.code) {
           setShowAuthModal(true);
           setAuthError(formatAuthError(err));
         }
-      });
-
-    return onAuthStateChanged(auth, async (u) => {
-      if (!u || u.isAnonymous) {
-        setFirebaseUser(null);
-        setCurrentUser(null);
-        return;
-      }
-      setFirebaseUser(u);
-
-      let profile = null;
-      if (db) {
-        try {
-          const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid);
-          const snap = await withTimeout(getDoc(userRef), 5000, 'Session profile check');
-          if (snap.exists()) {
-            profile = { uid: u.uid, ...snap.data() };
-          }
-        } catch (err) {
-          console.warn('Firestore session check skipped:', err);
-        }
       }
 
-      if (!profile) {
-        profile = loadLocalUserProfile(u.uid);
-      }
+      if (cancelled) return;
 
-      if (profile) {
-        if (profile.status === 'inactive') {
-          await signOut(auth);
+      unsubAuth = onAuthStateChanged(auth, async (u) => {
+        if (!u || u.isAnonymous) {
+          setFirebaseUser(null);
           setCurrentUser(null);
-          notify('error', 'This account has been suspended by an Administrator.');
           return;
         }
-        syncProfileToState(profile);
-      } else if ((u.email || '').toLowerCase() === ADMIN_EMAIL) {
-        const adminProfile = {
-          uid: u.uid,
-          name: u.displayName || 'System Administrator',
-          email: u.email,
-          institution: 'Platform Administration',
-          role: 'admin',
-          status: 'active',
-          authProvider: u.providerData?.[0]?.providerId || 'firebase'
-        };
+        setFirebaseUser(u);
+        if (isManualAuthFlowRef.current) return;
+
+        let profile = null;
         if (db) {
-          withTimeout(
-            setDoc(
-              doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid),
-              adminProfile
-            ),
-            5000,
-            'Admin profile save'
-          ).catch(() => {});
+          try {
+            const userRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid);
+            const snap = await withTimeout(getDoc(userRef), 5000, 'Session profile check');
+            if (snap.exists()) {
+              profile = { uid: u.uid, ...snap.data() };
+            }
+          } catch (err) {
+            console.warn('Firestore session check skipped:', err);
+          }
         }
-        syncProfileToState(adminProfile);
-      }
-    });
+
+        if (!profile) {
+          profile = loadLocalUserProfile(u.uid);
+        }
+
+        if (profile) {
+          if (profile.status === 'inactive') {
+            await signOut(auth);
+            setCurrentUser(null);
+            notify('error', 'This account has been suspended by an Administrator.');
+            return;
+          }
+          syncProfileToState(profile);
+        } else if ((u.email || '').toLowerCase() === ADMIN_EMAIL) {
+          const adminProfile = {
+            uid: u.uid,
+            name: u.displayName || 'System Administrator',
+            email: u.email,
+            institution: 'Platform Administration',
+            photoURL: u.photoURL || '',
+            role: 'admin',
+            status: 'active',
+            authProvider: u.providerData?.[0]?.providerId || 'firebase'
+          };
+          if (db) {
+            withTimeout(
+              setDoc(
+                doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', u.uid),
+                adminProfile
+              ),
+              5000,
+              'Admin profile save'
+            ).catch(() => {});
+          }
+          syncProfileToState(adminProfile);
+        }
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      unsubAuth();
+    };
   }, []);
 
   useEffect(() => {
@@ -2582,6 +2607,20 @@ export default function App() {
           INITIAL_OPTIMIZERS.forEach((o) => map.set(o.id, o));
           snap.docs.forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
           setOptimizers(Array.from(map.values()));
+        }
+      },
+      () => {}
+    );
+
+    const usersCol = collection(db, 'artifacts', appId, 'public', 'data', 'user_accounts');
+    const unsubUsers = onSnapshot(
+      usersCol,
+      (snap) => {
+        if (!snap.empty) {
+          const map = new Map();
+          INITIAL_ACCOUNTS.forEach((a) => map.set(a.uid, a));
+          snap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
+          setAccounts(Array.from(map.values()));
         }
       },
       () => {}
@@ -2606,26 +2645,10 @@ export default function App() {
 
     return () => {
       unsubOpt();
+      unsubUsers();
       unsubCfg();
     };
   }, []);
-
-  useEffect(() => {
-    if (!db || !currentUser || currentUser.role !== 'admin') return;
-    const usersCol = collection(db, 'artifacts', appId, 'public', 'data', 'user_accounts');
-    return onSnapshot(
-      usersCol,
-      (snap) => {
-        if (!snap.empty) {
-          const map = new Map();
-          INITIAL_ACCOUNTS.forEach((a) => map.set(a.uid, a));
-          snap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
-          setAccounts(Array.from(map.values()));
-        }
-      },
-      () => {}
-    );
-  }, [currentUser]);
 
   useEffect(() => {
     if (!db || !firebaseUser || !currentUser) return;
@@ -2648,17 +2671,6 @@ export default function App() {
     );
   }, [firebaseUser, currentUser]);
 
-  // Initial optimization execution on mount
-  useEffect(() => {
-    try {
-      const res = parseAndOptimizeNC(ncRawText, { toolDiameter, machine: activeMachine });
-      setOptResult(res);
-    } catch (err) {
-      setOptError(err.message);
-    }
-  }, []);
-
-  // Scrubber playback interval
   useEffect(() => {
     if (!isPlaying) return;
     const interval = setInterval(() => {
@@ -2674,7 +2686,7 @@ export default function App() {
   }, [isPlaying]);
 
   // ==========================================================================
-  // REAL GOOGLE & EMAIL/PASSWORD AUTH HANDLERS
+  // GOOGLE & EMAIL/PASSWORD AUTH HANDLERS
   // ==========================================================================
   const handleGoogleLogin = async () => {
     setAuthError('');
@@ -2685,17 +2697,16 @@ export default function App() {
       return;
     }
 
+    isManualAuthFlowRef.current = true;
     setAuthBusy(true);
     setAuthAction('google');
     setActionLockMessage('Waiting for Google Sign-In...');
     try {
+      await setPersistence(auth, browserLocalPersistence);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await withTimeout(
-        signInWithPopup(auth, provider),
-        35000,
-        'Google sign-in popup'
-      );
+      const cred = await signInWithPopup(auth, provider);
+      setFirebaseUser(cred.user);
       setActionLockMessage('Loading account profile...');
       await resolveGoogleUserProfile(cred.user);
     } catch (err) {
@@ -2709,14 +2720,11 @@ export default function App() {
         } catch (redirErr) {
           setAuthError(formatAuthError(redirErr));
         }
-      } else if (err?.message?.includes('timed out')) {
-        setAuthError(
-          'Google sign-in popup took too long or was blocked. Please allow popups or click "Use Google Redirect" below.'
-        );
       } else {
         setAuthError(formatAuthError(err));
       }
     } finally {
+      isManualAuthFlowRef.current = false;
       setAuthBusy(false);
       setAuthAction('');
       setActionLockMessage('');
@@ -2735,6 +2743,7 @@ export default function App() {
     setAuthAction('google');
     setActionLockMessage('Redirecting to Google Sign-In...');
     try {
+      await setPersistence(auth, browserLocalPersistence);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       await signInWithRedirect(auth, provider);
@@ -2761,6 +2770,7 @@ export default function App() {
         name: authNameInput.trim() || pendingGoogleUser.name,
         email: pendingGoogleUser.email,
         institution: authInstInput.trim() || '',
+        photoURL: pendingGoogleUser.photoURL || '',
         role: safeRole,
         status: 'active',
         authProvider: 'Google OAuth'
@@ -2812,16 +2822,19 @@ export default function App() {
       return;
     }
 
+    isManualAuthFlowRef.current = true;
     setAuthBusy(true);
     setAuthAction('email');
     setActionLockMessage('Signing in...');
     try {
+      await setPersistence(auth, browserLocalPersistence);
       const cred = await withTimeout(
         signInWithEmailAndPassword(auth, email, password),
         15000,
         'Email sign-in'
       );
       const u = cred.user;
+      setFirebaseUser(u);
 
       let profile = null;
       if (db) {
@@ -2850,6 +2863,7 @@ export default function App() {
           name: u.displayName || email.split('@')[0],
           email: u.email || email,
           institution: '',
+          photoURL: u.photoURL || '',
           role: isDefaultAdmin ? 'admin' : 'user',
           status: 'active',
           authProvider: 'Email/Password'
@@ -2879,6 +2893,7 @@ export default function App() {
     } catch (err) {
       setAuthError(formatAuthError(err));
     } finally {
+      isManualAuthFlowRef.current = false;
       setAuthBusy(false);
       setAuthAction('');
       setActionLockMessage('');
@@ -2907,16 +2922,19 @@ export default function App() {
       return;
     }
 
+    isManualAuthFlowRef.current = true;
     setAuthBusy(true);
     setAuthAction('signup');
     setActionLockMessage('Creating account...');
     try {
+      await setPersistence(auth, browserLocalPersistence);
       const cred = await withTimeout(
         createUserWithEmailAndPassword(auth, email, password),
         15000,
         'Account creation'
       );
       await updateProfile(cred.user, { displayName: name });
+      setFirebaseUser(cred.user);
 
       const safeRole = authRoleChoice === 'author' ? 'author' : 'user';
       const profile = {
@@ -2924,6 +2942,7 @@ export default function App() {
         name,
         email,
         institution: authInstInput.trim() || '',
+        photoURL: '',
         role: safeRole,
         status: 'active',
         authProvider: 'Email/Password'
@@ -2952,6 +2971,7 @@ export default function App() {
     } catch (err) {
       setAuthError(formatAuthError(err));
     } finally {
+      isManualAuthFlowRef.current = false;
       setAuthBusy(false);
       setAuthAction('');
       setActionLockMessage('');
@@ -2981,22 +3001,16 @@ export default function App() {
     }, 80);
   };
 
+  const getOptimizerSampleNC = (opt) => {
+    if (opt?.customSampleContent) return opt.customSampleContent;
+    if (opt?.sampleKey === 'fourpocket') return generateFourPocketManifoldSampleNC();
+    return generateValveBodySampleNC();
+  };
+
   const handleUseOptimizer = (opt) => {
     setSelectedOptimizer(opt);
-    let sampleText = ncRawText;
-    let sampleName = ncFileName;
-
-    if (opt.customSampleContent) {
-      sampleText = opt.customSampleContent;
-      sampleName = opt.sampleFileName || 'sample_geometry.nc';
-    } else if (opt.sampleKey === 'fourpocket') {
-      sampleText = generateFourPocketManifoldSampleNC();
-      sampleName = opt.sampleFileName || 'Four_Pocket_Manifold_Haas.nc';
-    } else {
-      sampleText = generateValveBodySampleNC();
-      sampleName = opt.sampleFileName || 'Lower_Valve_Body_Asymmetric.nc';
-    }
-
+    const sampleText = getOptimizerSampleNC(opt);
+    const sampleName = opt.sampleFileName || 'Results_Optimizer_Sample.nc';
     const detectedDia = extractToolDiameterFromNC(sampleText) || toolDiameter;
     setToolDiameter(detectedDia);
     setNcFileName(sampleName);
@@ -3061,7 +3075,6 @@ export default function App() {
     setActionLockMessage('Saving optimized .nc to account...');
     try {
       setSavedRuns((prev) => [record, ...prev]);
-
       if (db && firebaseUser) {
         await withTimeout(
           addDoc(
@@ -3087,13 +3100,10 @@ export default function App() {
     setFormAuthorName(currentUser?.name || '');
     setFormGeometrySpec('');
     setFormOptCapability('');
-    setFormAnalysisMetricsText(
-      'Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm), Cutting Segments, Cutting Regions'
-    );
+    setFormAnalysisMetricsText('');
     setFormPackageFile('');
     setFormSampleFileName('');
     setFormSampleContent('');
-    setFormLogoUrl('');
   };
 
   const startEditOptimizer = (opt) => {
@@ -3102,14 +3112,10 @@ export default function App() {
     setFormAuthorName(opt.authorName);
     setFormGeometrySpec(opt.geometrySpec);
     setFormOptCapability(opt.optimizationCapability);
-    setFormAnalysisMetricsText(
-      (opt.analysisMetrics || []).join(', ') ||
-        'Total Non-Cutting Travel (mm), Non-Cutting Reduction (%)'
-    );
+    setFormAnalysisMetricsText((opt.analysisMetrics || []).join(', '));
     setFormPackageFile(opt.packageFileName || '');
     setFormSampleFileName(opt.sampleFileName || '');
     setFormSampleContent(opt.customSampleContent || '');
-    setFormLogoUrl(opt.logoUrl || '');
     setActivePage('publish');
   };
 
@@ -3134,10 +3140,8 @@ export default function App() {
       name: formOptName.trim(),
       authorName: formAuthorName.trim() || currentUser.name,
       authorEmail: currentUser.email,
-      logoVariant: formOptCapability.toLowerCase().includes('sequencer')
-        ? 'atsp-sequencer'
-        : 'two-stage',
-      logoUrl: formLogoUrl,
+      authorUid: currentUser.uid,
+      authorPhotoUrl: currentUser.photoURL || '',
       geometrySpec: formGeometrySpec.trim(),
       optimizationCapability: formOptCapability.trim(),
       analysisMetrics:
@@ -3145,7 +3149,7 @@ export default function App() {
           ? parsedMetrics
           : ['Total Non-Cutting Travel (mm)', 'Non-Cutting Reduction (%)'],
       sampleKey: formSampleContent ? null : 'valvebody',
-      sampleFileName: formSampleFileName || 'Lower_Valve_Body_Asymmetric.nc',
+      sampleFileName: formSampleFileName || 'Results_Optimizer_Sample.nc',
       customSampleContent: formSampleContent || '',
       packageFileName: formPackageFile || 'Custom_NC_Optimizer_Package.zip',
       createdAt: new Date().toISOString().slice(0, 10)
@@ -3187,6 +3191,130 @@ export default function App() {
       } catch (err) {}
     }
     notify('info', 'Optimizer removed.');
+  };
+
+  // ==========================================================================
+  // EDIT PROFILE SUBMIT HANDLER (NAME, EMAIL, PASSWORD, WORKSHOP, PHOTO)
+  // ==========================================================================
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    if (!currentUser) return;
+
+    const trimmedName = profileName.trim() || currentUser.name;
+    const trimmedEmail = profileEmail.trim() || currentUser.email;
+    const trimmedInst = profileInstitution.trim();
+
+    if (profileNewPassword && profileNewPassword.length < 6) {
+      notify('error', 'New password must be at least 6 characters.');
+      return;
+    }
+    if (profileNewPassword && profileNewPassword !== profileConfirmPassword) {
+      notify('error', 'New password and confirmation do not match.');
+      return;
+    }
+
+    setActionLockMessage('Updating account profile...');
+    try {
+      const emailChanged = trimmedEmail.toLowerCase() !== (currentUser.email || '').toLowerCase();
+      const wantsPasswordChange = Boolean(profileNewPassword);
+
+      if (firebaseUser) {
+        if ((emailChanged || wantsPasswordChange) && profileCurrentPassword) {
+          const cred = EmailAuthProvider.credential(firebaseUser.email, profileCurrentPassword);
+          await reauthenticateWithCredential(firebaseUser, cred);
+        }
+
+        if (trimmedName !== firebaseUser.displayName) {
+          await updateProfile(firebaseUser, { displayName: trimmedName }).catch(() => {});
+        }
+
+        if (emailChanged) {
+          try {
+            await updateEmail(firebaseUser, trimmedEmail);
+          } catch (emailErr) {
+            if (emailErr?.code === 'auth/operation-not-allowed') {
+              await verifyBeforeUpdateEmail(firebaseUser, trimmedEmail);
+              notify(
+                'info',
+                `Verification email sent to ${trimmedEmail}. Your login email will update after confirmation.`
+              );
+            } else {
+              throw emailErr;
+            }
+          }
+        }
+
+        if (wantsPasswordChange) {
+          await updatePassword(firebaseUser, profileNewPassword);
+        }
+      }
+
+      const previousEmail = currentUser.email;
+      const updatedUser = {
+        ...currentUser,
+        name: trimmedName,
+        email: trimmedEmail,
+        institution: trimmedInst,
+        photoURL: profilePhotoUrl
+      };
+
+      syncProfileToState(updatedUser);
+
+      // Update author metadata on any optimizers created by this user
+      const updatedOptimizers = optimizers.map((opt) => {
+        const isOwner =
+          (opt.authorUid && opt.authorUid === currentUser.uid) ||
+          (opt.authorEmail && opt.authorEmail.toLowerCase() === (previousEmail || '').toLowerCase());
+        if (!isOwner) return opt;
+        return {
+          ...opt,
+          authorName: trimmedName,
+          authorEmail: trimmedEmail,
+          authorUid: currentUser.uid,
+          authorPhotoUrl: profilePhotoUrl
+        };
+      });
+      setOptimizers(updatedOptimizers);
+
+      if (db && firebaseUser) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', firebaseUser.uid),
+            updatedUser,
+            { merge: true }
+          ),
+          5000,
+          'Save profile'
+        ).catch(() => {});
+
+        for (const opt of updatedOptimizers) {
+          const isOwner =
+            (opt.authorUid && opt.authorUid === currentUser.uid) ||
+            (opt.authorEmail && opt.authorEmail.toLowerCase() === trimmedEmail.toLowerCase());
+          if (isOwner && !opt.id.startsWith('opt-two-stage') && !opt.id.startsWith('opt-open-path')) {
+            setDoc(
+              doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
+              {
+                authorName: trimmedName,
+                authorEmail: trimmedEmail,
+                authorUid: currentUser.uid,
+                authorPhotoUrl: profilePhotoUrl
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      }
+
+      setProfileCurrentPassword('');
+      setProfileNewPassword('');
+      setProfileConfirmPassword('');
+      notify('success', 'Account profile updated successfully.');
+    } catch (err) {
+      notify('error', formatAuthError(err));
+    } finally {
+      setActionLockMessage('');
+    }
   };
 
   // ==========================================================================
@@ -3272,6 +3400,15 @@ export default function App() {
     [selectedOptimizer, optResult]
   );
 
+  const resolveAuthorAvatar = (opt) => {
+    const matchedAcc = accounts.find(
+      (a) =>
+        (opt.authorUid && a.uid === opt.authorUid) ||
+        (opt.authorEmail && a.email && a.email.toLowerCase() === opt.authorEmail.toLowerCase())
+    );
+    return matchedAcc?.photoURL || opt.authorPhotoUrl || '';
+  };
+
   const isAuthorOrAdmin =
     currentUser && (currentUser.role === 'author' || currentUser.role === 'admin');
   const isAdmin = currentUser && currentUser.role === 'admin';
@@ -3279,11 +3416,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#0F172A] flex flex-col font-sans">
       {/* =====================================================================
-          SWISS INDUSTRIAL TOP NAVIGATION BAR (TITLE + LOGO ONLY, NO SUBTITLE)
+          TOP NAVIGATION BAR (WORKSPACE HIDDEN UNTIL "USE THIS OPTIMIZER" CLICKED)
       ===================================================================== */}
       <header className="bg-white border-b border-[#D8DEE6] sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          {/* Brand Logo & Title ONLY */}
           <div
             onClick={() => setActivePage('home')}
             className="flex items-center gap-2.5 cursor-pointer shrink-0"
@@ -3298,7 +3434,6 @@ export default function App() {
             </span>
           </div>
 
-          {/* Primary Navigation Tabs */}
           <nav className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
             <button
               type="button"
@@ -3310,19 +3445,6 @@ export default function App() {
               }`}
             >
               Home
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActivePage('workspace')}
-              className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                activePage === 'workspace'
-                  ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
-                  : 'text-[#334155] hover:bg-[#F1F5F9]'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              <span>Workspace</span>
             </button>
 
             {isAuthorOrAdmin && (
@@ -3374,7 +3496,6 @@ export default function App() {
             )}
           </nav>
 
-          {/* Right Side: Sign In / Profile (Role Switcher Removed) */}
           <div className="flex items-center gap-2 shrink-0">
             {!currentUser ? (
               <button
@@ -3394,14 +3515,29 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setProfileName(currentUser.name);
+                    setProfileName(currentUser.name || '');
+                    setProfileEmail(currentUser.email || '');
                     setProfileInstitution(currentUser.institution || '');
+                    setProfilePhotoUrl(currentUser.photoURL || '');
+                    setProfileCurrentPassword('');
+                    setProfileNewPassword('');
+                    setProfileConfirmPassword('');
                     setActivePage('profile');
                   }}
-                  className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] flex items-center gap-2"
                   title="Edit Profile"
                 >
-                  <User className="w-3.5 h-3.5 text-[#475569]" />
+                  {currentUser.photoURL ? (
+                    <img
+                      src={currentUser.photoURL}
+                      alt={currentUser.name}
+                      className="w-5 h-5 rounded-full object-cover border border-[#CBD5E1]"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[9.5px] font-bold flex items-center justify-center">
+                      {getInitials(currentUser.name)}
+                    </span>
+                  )}
                   <span className="hidden sm:inline max-w-[120px] truncate">{currentUser.name}</span>
                   <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">
                     {currentUser.role}
@@ -3433,7 +3569,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Status Toast Notification */}
       {toast && (
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-3">
           <div
@@ -3465,7 +3600,7 @@ export default function App() {
       ===================================================================== */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
         {/* -------------------------------------------------------------------
-            VIEW 1: HOME PAGE (CLEAN OPTIMIZER CATALOG ONLY)
+            VIEW 1: HOME PAGE (TOOLPATH PREVIEW + CIRCULAR AUTHOR PHOTO)
         ------------------------------------------------------------------- */}
         {activePage === 'home' && (
           <div className="space-y-5">
@@ -3505,6 +3640,8 @@ export default function App() {
                 const canEdit =
                   isAdmin ||
                   (currentUser?.role === 'author' && opt.authorEmail === currentUser.email);
+                const authorAvatar = resolveAuthorAvatar(opt);
+                const sampleNcForPreview = getOptimizerSampleNC(opt);
 
                 return (
                   <div
@@ -3512,8 +3649,12 @@ export default function App() {
                     className="bg-white border border-[#D8DEE6] rounded-[6px] flex flex-col justify-between overflow-hidden"
                   >
                     <div>
-                      <div className="h-36 border-b border-[#D8DEE6] relative">
-                        <FrameworkLogoSVG variant={opt.logoVariant} customUrl={opt.logoUrl} />
+                      {/* Toolpath Preview from Results Optimizer Sample (.nc) */}
+                      <div className="h-40 border-b border-[#D8DEE6] relative">
+                        <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
+                        <span className="absolute top-2 left-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10px] font-mono px-2 py-0.5 rounded-[4px]">
+                          Results Optimizer Sample Toolpath
+                        </span>
                         <span className="absolute bottom-2 right-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10.5px] font-mono px-2 py-0.5 rounded-[4px]">
                           {opt.packageFileName || 'optimizer.zip'}
                         </span>
@@ -3524,8 +3665,22 @@ export default function App() {
                           <h2 className="text-[15px] font-bold text-[#0F172A] leading-snug">
                             {opt.name}
                           </h2>
-                          <div className="text-xs text-[#475569] mt-1 font-mono">
-                            Author: <span className="text-[#0F172A] font-medium">{opt.authorName}</span>
+                          {/* Circular Author Profile Photo beside Author Name */}
+                          <div className="flex items-center gap-2 mt-1.5">
+                            {authorAvatar ? (
+                              <img
+                                src={authorAvatar}
+                                alt={opt.authorName}
+                                className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] shrink-0"
+                              />
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {getInitials(opt.authorName)}
+                              </div>
+                            )}
+                            <span className="text-xs text-[#475569] font-mono">
+                              Author: <span className="text-[#0F172A] font-medium">{opt.authorName}</span>
+                            </span>
                           </div>
                         </div>
 
@@ -3563,23 +3718,20 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            const content =
-                              opt.customSampleContent ||
-                              (opt.sampleKey === 'fourpocket'
-                                ? generateFourPocketManifoldSampleNC()
-                                : generateValveBodySampleNC());
+                            const content = getOptimizerSampleNC(opt);
                             const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
                             const url = URL.createObjectURL(blob);
                             const a = document.createElement('a');
                             a.href = url;
-                            a.download = opt.sampleFileName || 'sample.nc';
+                            a.download = opt.sampleFileName || 'Results_Optimizer_Sample.nc';
                             a.click();
                             URL.revokeObjectURL(url);
                           }}
                           className="py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] text-xs font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
+                          title="Download Results Optimizer Sample (.nc)"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>Sample .nc</span>
+                          <span>Results Optimizer Sample (.nc)</span>
                         </button>
 
                         {canEdit && (
@@ -3612,7 +3764,7 @@ export default function App() {
         )}
 
         {/* -------------------------------------------------------------------
-            VIEW 2: WORKSPACE PAGE (MACHINE PROFILE BAR + 2 INPUTS + 2D CAD)
+            VIEW 2: WORKSPACE PAGE (OPENED ONLY WHEN "USE THIS OPTIMIZER" CLICKED)
         ------------------------------------------------------------------- */}
         {activePage === 'workspace' && (
           <div className="space-y-4">
@@ -3682,9 +3834,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActivePage('home')}
-                className="text-xs text-[#1D4ED8] font-medium hover:underline"
+                className="text-xs text-[#1D4ED8] font-medium hover:underline flex items-center gap-1"
               >
-                Switch Optimizer
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Home</span>
               </button>
             </div>
 
@@ -3937,7 +4090,7 @@ export default function App() {
         )}
 
         {/* -------------------------------------------------------------------
-            VIEW 3: ADD / EDIT OPTIMIZER (AUTHOR & ADMIN)
+            VIEW 3: ADD / EDIT OPTIMIZER (NO PRESETS, 1 EXAMPLE ONLY, NO LOGO UPLOAD)
         ------------------------------------------------------------------- */}
         {activePage === 'publish' && isAuthorOrAdmin && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -3968,7 +4121,7 @@ export default function App() {
                       required
                       value={formOptName}
                       onChange={(e) => setFormOptName(e.target.value)}
-                      placeholder="e.g., Hybrid LKH-Dijkstra Pocket Optimizer"
+                      placeholder="Example: Hybrid LKH-Dijkstra Pocket Optimizer"
                       className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                     />
                   </div>
@@ -3997,21 +4150,9 @@ export default function App() {
                     required
                     value={formGeometrySpec}
                     onChange={(e) => setFormGeometrySpec(e.target.value)}
-                    placeholder="Specify target workpiece geometry..."
+                    placeholder="Example: Asymmetric multi-pocket geometry (2D contour-parallel pocket milling)"
                     className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                   />
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {GEOMETRY_EXAMPLES.map((ex, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setFormGeometrySpec(ex)}
-                        className="text-[11px] bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px] text-left"
-                      >
-                        + {ex}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 <div>
@@ -4023,21 +4164,9 @@ export default function App() {
                     required
                     value={formOptCapability}
                     onChange={(e) => setFormOptCapability(e.target.value)}
-                    placeholder="Describe what this optimizer improves..."
+                    placeholder="Example: Optimizes tool travel between cutting regions using Open-Path ATSP and local linking moves using Dijkstra while preserving cutting segments"
                     className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                   />
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {CAPABILITY_EXAMPLES.map((ex, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setFormOptCapability(ex)}
-                        className="text-[11px] bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#334155] px-2 py-1 rounded-[4px] text-left"
-                      >
-                        {ex}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
                 <div>
@@ -4048,23 +4177,12 @@ export default function App() {
                     type="text"
                     value={formAnalysisMetricsText}
                     onChange={(e) => setFormAnalysisMetricsText(e.target.value)}
+                    placeholder="Example: Total Non-Cutting Travel (mm), Tool Travel Between Cutting Regions (mm), Toolpath Linking Movements (mm)"
                     className="w-full px-3 py-2 font-mono text-[11.5px] border border-[#CBD5E1] rounded-[6px]"
                   />
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {METRIC_TEMPLATE_PRESETS.map((preset, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setFormAnalysisMetricsText(preset.value)}
-                        className="text-[11px] bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px]"
-                      >
-                        Preset: {preset.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
                     <div className="font-semibold text-[#0F172A] mb-1">
                       Optimizer Package (.zip)
@@ -4090,9 +4208,12 @@ export default function App() {
 
                   <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
                     <div className="font-semibold text-[#0F172A] mb-1">
-                      Sample Geometry (.nc)
+                      Results Optimizer Sample (.nc)
                     </div>
-                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1">
+                    <p className="text-[11px] text-[#64748B]">
+                      Toolpath from this .nc file will be displayed as the card preview on Home.
+                    </p>
+                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1.5">
                       Select .nc
                       <input
                         type="file"
@@ -4114,33 +4235,18 @@ export default function App() {
                       </div>
                     )}
                   </div>
-
-                  <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
-                    <div className="font-semibold text-[#0F172A] mb-1">
-                      Framework Logo
-                    </div>
-                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1">
-                      Select Image
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          const r = new FileReader();
-                          r.onload = (ev) => setFormLogoUrl(String(ev.target?.result || ''));
-                          r.readAsDataURL(f);
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                    {formLogoUrl && (
-                      <div className="mt-2 h-10 border border-[#CBD5E1] rounded bg-white overflow-hidden">
-                        <img src={formLogoUrl} alt="Preview" className="w-full h-full object-contain" />
-                      </div>
-                    )}
-                  </div>
                 </div>
+
+                {formSampleContent && (
+                  <div className="border border-[#D8DEE6] rounded-[6px] overflow-hidden">
+                    <div className="bg-[#F8FAFC] px-3 py-1.5 border-b border-[#E2E8F0] text-[11px] font-mono text-[#475569]">
+                      Home Card Toolpath Preview ({formSampleFileName})
+                    </div>
+                    <div className="h-36">
+                      <OptimizerSampleToolpathPreview ncText={formSampleContent} />
+                    </div>
+                  </div>
+                )}
 
                 <div className="pt-2 flex justify-end">
                   <button
@@ -4206,16 +4312,16 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setActivePage('workspace')}
+                onClick={() => setActivePage('home')}
                 className="px-3 py-1.5 bg-[#1D4ED8] text-white text-xs font-medium rounded-[6px]"
               >
-                + Optimize New .nc
+                Select Optimizer on Home
               </button>
             </div>
 
             {savedRuns.length === 0 ? (
               <div className="text-center py-10 text-xs text-[#64748B] border border-dashed border-[#CBD5E1] rounded-[6px]">
-                No saved .nc files yet. Run an optimization in the Workspace and click &ldquo;Save to Account&rdquo;.
+                No saved .nc files yet. Open an optimizer from Home, run an optimization, and click &ldquo;Save to Account&rdquo;.
               </div>
             ) : (
               <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
@@ -4321,9 +4427,24 @@ export default function App() {
                     {accounts.map((acc) => (
                       <tr key={acc.uid}>
                         <td className="py-2.5 px-3 font-medium text-[#0F172A]">
-                          {acc.name}
-                          <div className="text-[11px] text-[#64748B] font-normal">
-                            {acc.institution}
+                          <div className="flex items-center gap-2">
+                            {acc.photoURL ? (
+                              <img
+                                src={acc.photoURL}
+                                alt={acc.name}
+                                className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1]"
+                              />
+                            ) : (
+                              <span className="w-6 h-6 rounded-full bg-[#EFF6FF] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center">
+                                {getInitials(acc.name)}
+                              </span>
+                            )}
+                            <div>
+                              <div>{acc.name}</div>
+                              <div className="text-[11px] text-[#64748B] font-normal">
+                                {acc.institution}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-2.5 px-3 font-mono text-[#334155]">
@@ -4489,70 +4610,97 @@ export default function App() {
         )}
 
         {/* -------------------------------------------------------------------
-            VIEW 6: USER PROFILE SETTINGS
+            VIEW 6: EDIT ACCOUNT PROFILE (PHOTO, NAME, EMAIL, PASSWORD, WORKSHOP)
         ------------------------------------------------------------------- */}
         {activePage === 'profile' && currentUser && (
           <div className="max-w-xl mx-auto bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4">
-            <div className="border-b border-[#E2E8F0] pb-3">
-              <h1 className="text-base font-bold text-[#0F172A]">Account Profile</h1>
+            <div className="border-b border-[#E2E8F0] pb-3 flex items-center justify-between">
+              <div>
+                <h1 className="text-base font-bold text-[#0F172A]">Edit Account Profile</h1>
+                <p className="text-[11px] font-mono text-[#64748B] mt-0.5">
+                  Role: {currentUser.role.toUpperCase()} &bull; {currentUser.authProvider}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePage('home')}
+                className="text-xs text-[#1D4ED8] hover:underline"
+              >
+                Back to Home
+              </button>
             </div>
 
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setActionLockMessage('Saving profile...');
-                try {
-                  const updatedUser = {
-                    ...currentUser,
-                    name: profileName.trim() || currentUser.name,
-                    institution: profileInstitution.trim()
-                  };
-                  syncProfileToState(updatedUser);
-                  if (db && firebaseUser) {
-                    await withTimeout(
-                      setDoc(
-                        doc(
-                          db,
-                          'artifacts',
-                          appId,
-                          'public',
-                          'data',
-                          'user_accounts',
-                          firebaseUser.uid
-                        ),
-                        updatedUser,
-                        { merge: true }
-                      ),
-                      5000,
-                      'Save profile'
-                    ).catch(() => {});
-                  }
-                  notify('success', 'Profile updated.');
-                } finally {
-                  setActionLockMessage('');
-                }
-              }}
-              className="space-y-4 text-xs"
-            >
-              <div>
-                <label className="block font-semibold text-[#334155] mb-1">
-                  Account Email & Role
-                </label>
-                <input
-                  type="text"
-                  disabled
-                  value={`${currentUser.email} (${currentUser.role.toUpperCase()})`}
-                  className="w-full px-3 py-2 bg-[#F8FAFC] border border-[#CBD5E1] rounded-[6px] font-mono text-[#64748B]"
-                />
+            <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
+              {/* Circular Profile Photo Upload */}
+              <div className="flex items-center gap-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5">
+                {profilePhotoUrl ? (
+                  <img
+                    src={profilePhotoUrl}
+                    alt={profileName}
+                    className="w-16 h-16 rounded-full object-cover border border-[#CBD5E1] shrink-0"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-lg font-bold flex items-center justify-center shrink-0">
+                    {getInitials(profileName)}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-[#0F172A]">Profile Photo</div>
+                  <p className="text-[11px] text-[#64748B]">
+                    Displayed in a circular frame beside your name on published optimizers.
+                  </p>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <label className="px-2.5 py-1.5 bg-white border border-[#94A3B8] hover:bg-[#F1F5F9] text-[#0F172A] font-medium rounded-[6px] cursor-pointer inline-flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                      <span>Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          try {
+                            const compressed = await compressProfileImage(f);
+                            setProfilePhotoUrl(compressed);
+                          } catch (err) {
+                            notify('error', err.message);
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    {profilePhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setProfilePhotoUrl('')}
+                        className="px-2.5 py-1.5 bg-white border border-[#FECACA] text-[#B91C1C] rounded-[6px] hover:bg-[#FEF2F2]"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-[#334155] mb-1">Full Name</label>
+                <label className="block font-semibold text-[#334155] mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#334155] mb-1">Email Address *</label>
+                <input
+                  type="email"
+                  required
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
                   className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                 />
               </div>
@@ -4565,24 +4713,79 @@ export default function App() {
                   type="text"
                   value={profileInstitution}
                   onChange={(e) => setProfileInstitution(e.target.value)}
+                  placeholder="e.g., CNC Manufacturing Systems Lab"
                   className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                 />
               </div>
 
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium rounded-[6px]"
-              >
-                Save Profile
-              </button>
+              <div className="border-t border-[#E2E8F0] pt-3.5 space-y-3">
+                <div className="font-semibold text-[#0F172A]">
+                  Security &amp; Password Update (Optional)
+                </div>
+
+                <div>
+                  <label className="block font-medium text-[#334155] mb-1">
+                    Current Password (required when changing email or password)
+                  </label>
+                  <input
+                    type="password"
+                    value={profileCurrentPassword}
+                    onChange={(e) => setProfileCurrentPassword(e.target.value)}
+                    placeholder="Enter current password"
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-[#334155] mb-1">
+                      New Password
+                    </label>
+                    <input
+                      type="password"
+                      minLength={6}
+                      value={profileNewPassword}
+                      onChange={(e) => setProfileNewPassword(e.target.value)}
+                      placeholder="Min. 6 characters"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-[#334155] mb-1">
+                      Confirm New Password
+                    </label>
+                    <input
+                      type="password"
+                      minLength={6}
+                      value={profileConfirmPassword}
+                      onChange={(e) => setProfileConfirmPassword(e.target.value)}
+                      placeholder="Repeat new password"
+                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('home')}
+                  className="px-4 py-2 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] font-medium rounded-[6px]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium rounded-[6px]"
+                >
+                  Save Profile Changes
+                </button>
+              </div>
             </form>
           </div>
         )}
       </main>
 
-      {/* =====================================================================
-          "YOUR MACHINE" MODAL DIALOG
-      ===================================================================== */}
       <YourMachineModal
         isOpen={isMachineModalOpen}
         onClose={() => setIsMachineModalOpen(false)}
@@ -4591,7 +4794,7 @@ export default function App() {
       />
 
       {/* =====================================================================
-          ACCOUNT SIGN-IN / CREATE ACCOUNT MODAL (REAL GOOGLE OAUTH + ROLE CHOICE)
+          ACCOUNT SIGN-IN / CREATE ACCOUNT MODAL (GOOGLE OAUTH + EMAIL/PASSWORD)
       ===================================================================== */}
       {showAuthModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -4640,7 +4843,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Step 2 for first-time Google Sign-In: Select User or Author */}
             {pendingGoogleUser ? (
               <form onSubmit={handleCompleteGoogleSignup} className="space-y-3.5 text-xs">
                 <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3">
@@ -4725,7 +4927,6 @@ export default function App() {
               </form>
             ) : (
               <>
-                {/* Sign In vs Create Account Tabs */}
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <button
                     type="button"
@@ -4759,7 +4960,6 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Real Google OAuth Button */}
                 <button
                   type="button"
                   disabled={authBusy}
@@ -4817,7 +5017,7 @@ export default function App() {
                       <span>{authBusy && authAction === 'email' ? 'Signing in...' : 'Sign In'}</span>
                     </button>
                     <p className="text-[11px] text-[#64748B] text-center">
-                      Guest users can run optimizations without signing in.
+                      Guest users can run optimizations by clicking &ldquo;Use This Optimizer&rdquo; without signing in.
                     </p>
                   </form>
                 ) : (
@@ -4910,7 +5110,7 @@ export default function App() {
       )}
 
       {/* =====================================================================
-          GLOBAL SIMPLE LOADING OVERLAY (LOCKS ALL OTHER CONTROLS WHILE BUSY)
+          GLOBAL LOADING OVERLAY
       ===================================================================== */}
       {(Boolean(actionLockMessage) || authBusy || isProcessing) && (
         <div
@@ -4939,6 +5139,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
+                    isManualAuthFlowRef.current = false;
                     setAuthBusy(false);
                     setAuthAction('');
                     setActionLockMessage('');
@@ -4958,7 +5159,7 @@ export default function App() {
       <footer className="bg-white border-t border-[#D8DEE6] py-3 px-4 sm:px-6 text-[11px] text-[#64748B]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 font-mono">
           <span>Version 1.0.0</span>
-          <span>Created by Farrel Maisoon Maulana.</span>
+          <span>Created by Farrel Maisoon Maulana</span>
         </div>
       </footer>
     </div>
