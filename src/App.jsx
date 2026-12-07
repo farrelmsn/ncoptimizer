@@ -54,7 +54,9 @@ import {
   X,
   Loader2,
   Camera,
-  HelpCircle
+  HelpCircle,
+  FileCode2,
+  RefreshCw
 } from 'lucide-react';
 
 // ============================================================================
@@ -364,6 +366,7 @@ function loadSavedMachine() {
 }
 
 function detectMachineFromNC(ncText) {
+  if (!ncText || !ncText.trim()) return null;
   const upper = ncText.toUpperCase();
   const headerSlice = upper.slice(0, 1500);
 
@@ -2152,7 +2155,7 @@ function AboutAndHelpView({ activeMachine, onEditMachine }) {
           >
             Edit machine
           </button>{' '}
-          so that toolpath checks and generated outputs align with the specific CNC equipment you operate.
+          so that toolpath checks and generated outputs align with the specific CNC equipment you operate (currently set to <strong className="text-[#0F172A]">{activeMachine.name}</strong>).
         </p>
       </div>
 
@@ -2163,7 +2166,7 @@ function AboutAndHelpView({ activeMachine, onEditMachine }) {
             <strong className="text-[#0F172A]">Select an optimizer.</strong> On the <strong className="text-[#0F172A]">Home</strong> page, browse the catalog of published optimizers, review each author&rsquo;s target geometry specification, optimization capability, and sample toolpath preview, then click <strong className="text-[#0F172A]">Use This Optimizer</strong> to open the workspace.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Configure your machine and upload your NC file.</strong> Adjust your machine parameters under <strong className="text-[#0F172A]">Edit machine</strong> if needed, then upload your <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file (or test with the author&rsquo;s Results Optimizer Sample). The cutter diameter is detected automatically from the G-code header when available, or can be entered manually in millimeters.
+            <strong className="text-[#0F172A]">Configure your machine and upload your NC file.</strong> Adjust your machine parameters under <strong className="text-[#0F172A]">Edit machine</strong> if needed, then upload your <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file. The cutter diameter is detected automatically from the G-code header when available, or can be entered manually in millimeters.
           </li>
           <li>
             <strong className="text-[#0F172A]">Run the optimizer and check warnings.</strong> Click <strong className="text-[#0F172A]">Run Optimization</strong> to execute the selected optimizer and generate an updated G-code program. Any part dimensions, cutter sizes, feedrates, or spindle speeds that exceed your configured machine profile limits are flagged immediately.
@@ -2172,7 +2175,7 @@ function AboutAndHelpView({ activeMachine, onEditMachine }) {
             <strong className="text-[#0F172A]">Inspect the 2D toolpath simulation.</strong> Use the <strong className="text-[#0F172A]">Overlay Comparison</strong>, <strong className="text-[#0F172A]">Baseline NC</strong>, and <strong className="text-[#0F172A]">Optimized NC</strong> views to inspect and compare the toolpath on the 2D canvas. Scroll to zoom, drag to pan, and use the timeline scrubber to step through the sequence.
           </li>
           <li>
-            <strong className="text-[#0F172A]">Download or save your result.</strong> Download the <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> output directly to your computer, or sign in to save optimization records and files to your account.
+            <strong className="text-[#0F172A]">Download or save your result.</strong> Once optimization finishes, download the <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> output directly to your computer, or sign in to save optimization records and files to your account.
           </li>
         </ol>
       </section>
@@ -2272,13 +2275,17 @@ export default function App() {
   const [savedRuns, setSavedRuns] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Workspace State
-  const [ncFileName, setNcFileName] = useState('Results_Optimizer_Sample.nc');
-  const [ncRawText, setNcRawText] = useState(() => generateFallbackSampleNC());
+  // Workspace State (Clean until user uploads their own .nc file & runs optimization)
+  const [ncFileName, setNcFileName] = useState('');
+  const [ncRawText, setNcRawText] = useState('');
+  const [ncFileSize, setNcFileSize] = useState(0);
   const [toolDiameter, setToolDiameter] = useState(3.0);
   const [optResult, setOptResult] = useState(null);
   const [optError, setOptError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [optProgress, setOptProgress] = useState(0);
+  const [optStageText, setOptStageText] = useState('');
+  const fileInputRef = useRef(null);
 
   // 2D Backplot Simulation Controls
   const [viewMode, setViewMode] = useState('overlay');
@@ -2335,7 +2342,7 @@ export default function App() {
     try {
       localStorage.setItem(MACHINE_STORAGE_KEY, JSON.stringify(updatedMachine));
     } catch (e) {}
-    if (activePage === 'workspace') {
+    if (activePage === 'workspace' && ncRawText && optResult) {
       runOptimizationNow(ncRawText, toolDiameter, updatedMachine);
     }
     notify('success', `Active machine set to "${updatedMachine.name}".`);
@@ -2941,23 +2948,42 @@ export default function App() {
   // WORKSPACE EXECUTION HANDLERS
   // ==========================================================================
   const runOptimizationNow = (text = ncRawText, dia = toolDiameter, mach = activeMachine) => {
+    if (!text || !text.trim()) {
+      notify('error', 'Please upload an .nc file before running optimization.');
+      return;
+    }
     setIsProcessing(true);
-    setActionLockMessage('Optimizing NC toolpath...');
+    setOptResult(null);
     setOptError('');
+    setOptProgress(18);
+    setOptStageText('Parsing G-code modal blocks & extracting cutting regions...');
+
+    setTimeout(() => {
+      setOptProgress(56);
+      setOptStageText('Optimizing toolpath sequence & evaluating local linking moves...');
+    }, 240);
+
+    setTimeout(() => {
+      setOptProgress(88);
+      setOptStageText('Verifying machine limits, geometry preservation & 2D backplot...');
+    }, 520);
+
     setTimeout(() => {
       try {
         const res = parseAndOptimizeNC(text, { toolDiameter: dia, machine: mach });
+        setOptProgress(100);
         setOptResult(res);
         setProgressPct(100);
         setIsPlaying(false);
+        notify('success', 'Optimization completed successfully.');
       } catch (err) {
         setOptError(err.message);
         notify('error', err.message);
       } finally {
         setIsProcessing(false);
-        setActionLockMessage('');
+        setOptStageText('');
       }
-    }, 80);
+    }, 780);
   };
 
   const getOptimizerSampleNC = (opt) => {
@@ -2967,13 +2993,16 @@ export default function App() {
 
   const handleUseOptimizer = (opt) => {
     setSelectedOptimizer(opt);
-    const sampleText = getOptimizerSampleNC(opt);
-    const sampleName = opt.sampleFileName || 'Results_Optimizer_Sample.nc';
-    const detectedDia = extractToolDiameterFromNC(sampleText) || toolDiameter;
-    setToolDiameter(detectedDia);
-    setNcFileName(sampleName);
-    setNcRawText(sampleText);
-    runOptimizationNow(sampleText, detectedDia, activeMachine);
+    // Do NOT load author sample .nc into workspace; start clean until user uploads their own .nc
+    setNcFileName('');
+    setNcRawText('');
+    setNcFileSize(0);
+    setOptResult(null);
+    setOptError('');
+    setIsProcessing(false);
+    setOptProgress(0);
+    setOptStageText('');
+    setToolDiameter(Number(siteConfig.defaultToolDiameter) || 3.0);
     setActivePage('workspace');
   };
 
@@ -2984,17 +3013,21 @@ export default function App() {
     reader.onload = (ev) => {
       const content = String(ev.target?.result || '');
       const detectedDia = extractToolDiameterFromNC(content);
-      const nextDia = detectedDia || toolDiameter;
       if (detectedDia) setToolDiameter(detectedDia);
       setNcFileName(file.name);
       setNcRawText(content);
-      runOptimizationNow(content, nextDia, activeMachine);
+      setNcFileSize(file.size || content.length);
+      // Clear previous optimization outputs until user runs optimization on this file
+      setOptResult(null);
+      setOptError('');
+      setOptProgress(0);
       notify(
         'success',
-        `Loaded "${file.name}"${detectedDia ? ` (Detected Tool D=${detectedDia} mm)` : ''}.`
+        `Uploaded "${file.name}"${detectedDia ? ` (Detected Tool D=${detectedDia} mm)` : ''}. Click "Run Optimization" to process.`
       );
     };
     reader.readAsText(file);
+    e.target.value = '';
   };
 
   const handleDownloadNC = (content, baseName) => {
@@ -3875,23 +3908,25 @@ export default function App() {
                   </span>
                   <span className="text-sm font-bold text-[#0F172A]">{activeMachine.name}</span>
 
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono bg-[#F8FAFC] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px]">
-                    <span>Detected NC dialect: {detectedMachineInfo.label}</span>
-                    {detectedMachineInfo.presetId !== activeMachine.id && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const targetPreset = MACHINE_PRESETS.find(
-                            (p) => p.id === detectedMachineInfo.presetId
-                          );
-                          if (targetPreset) handleSaveMachineProfile(targetPreset);
-                        }}
-                        className="text-[#1D4ED8] font-semibold hover:underline ml-1"
-                      >
-                        Switch
-                      </button>
-                    )}
-                  </span>
+                  {detectedMachineInfo && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono bg-[#F8FAFC] border border-[#CBD5E1] text-[#334155] px-2 py-0.5 rounded-[4px]">
+                      <span>Detected NC dialect: {detectedMachineInfo.label}</span>
+                      {detectedMachineInfo.presetId !== activeMachine.id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetPreset = MACHINE_PRESETS.find(
+                              (p) => p.id === detectedMachineInfo.presetId
+                            );
+                            if (targetPreset) handleSaveMachineProfile(targetPreset);
+                          }}
+                          className="text-[#1D4ED8] font-semibold hover:underline ml-1"
+                        >
+                          Switch
+                        </button>
+                      )}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-[#475569] tabular-nums">
@@ -3911,8 +3946,9 @@ export default function App() {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={isProcessing}
                   onClick={() => setIsMachineModalOpen(true)}
-                  className="px-3 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] flex items-center gap-1.5"
+                  className="px-3 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-50 text-[#0F172A] text-xs font-medium rounded-[6px] flex items-center gap-1.5"
                 >
                   <Sliders className="w-3.5 h-3.5 text-[#1D4ED8]" />
                   <span>Edit machine</span>
@@ -3934,15 +3970,16 @@ export default function App() {
               </div>
               <button
                 type="button"
+                disabled={isProcessing}
                 onClick={() => setActivePage('home')}
-                className="text-xs text-[#1D4ED8] font-medium hover:underline flex items-center gap-1"
+                className="text-xs text-[#1D4ED8] font-medium hover:underline disabled:opacity-50 flex items-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back to Home</span>
               </button>
             </div>
 
-            {optResult && optResult.warnings && optResult.warnings.length > 0 && (
+            {optResult && !isProcessing && optResult.warnings && optResult.warnings.length > 0 && (
               <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] p-3 text-xs text-[#B45309] space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -3957,29 +3994,92 @@ export default function App() {
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* LEFT COLUMN: NC INPUT, CUTTER & OUTPUT ACTIONS */}
               <div className="lg:col-span-4 space-y-4">
                 <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-4">
-                  <h2 className="text-sm font-bold text-[#0F172A]">NC Input & Cutter</h2>
+                  <h2 className="text-sm font-bold text-[#0F172A]">NC Input &amp; Cutter</h2>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#334155] mb-1.5">
                       1. Upload NC File (.nc)
                     </label>
-                    <label className="block border border-dashed border-[#94A3B8] hover:border-[#1D4ED8] rounded-[6px] p-4 text-center cursor-pointer bg-[#F8FAFC] transition-colors">
-                      <Upload className="w-5 h-5 text-[#1D4ED8] mx-auto mb-1.5" />
-                      <div className="text-xs font-medium text-[#0F172A]">
-                        Select .nc, .tap, .cnc, or .ngc file
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".nc,.tap,.cnc,.ngc,.txt"
+                      onChange={handleUploadUserNC}
+                      disabled={isProcessing}
+                      className="hidden"
+                    />
+
+                    {!ncFileName ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          if (!isProcessing) fileInputRef.current?.click();
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && !isProcessing) {
+                            e.preventDefault();
+                            fileInputRef.current?.click();
+                          }
+                        }}
+                        className="border border-dashed border-[#94A3B8] hover:border-[#1D4ED8] rounded-[6px] p-5 text-center cursor-pointer bg-[#F8FAFC] hover:bg-[#EFF6FF]/40 transition-colors"
+                      >
+                        <Upload className="w-5 h-5 text-[#1D4ED8] mx-auto mb-1.5" />
+                        <div className="text-xs font-medium text-[#0F172A]">
+                          Select .nc, .tap, .cnc, or .ngc file
+                        </div>
+                        <div className="text-[11px] text-[#64748B] mt-1">
+                          Click to browse file from your computer
+                        </div>
                       </div>
-                      <div className="text-[11px] font-mono text-[#475569] mt-1 truncate">
-                        {ncFileName}
+                    ) : (
+                      <div className="border border-[#86EFAC] bg-[#F0FDF4] rounded-[6px] p-3.5 space-y-2.5 select-none">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-[6px] bg-white border border-[#BBF7D0] flex items-center justify-center shrink-0 mt-0.5">
+                              <FileCode2 className="w-4 h-4 text-[#15803D]" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-wide text-[#15803D] bg-[#DCFCE7] px-1.5 py-0.5 rounded">
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>File Uploaded</span>
+                              </div>
+                              <div
+                                className="text-xs font-mono font-bold text-[#0F172A] truncate mt-1"
+                                title={ncFileName}
+                              >
+                                {ncFileName}
+                              </div>
+                              <div className="text-[11px] font-mono text-[#475569] mt-0.5">
+                                {ncRawText.split(/
+?
+/).length.toLocaleString()} lines &bull;{' '}
+                                {(ncFileSize / 1024).toFixed(1)} KB
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-[#BBF7D0] flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#166534]">
+                            Locked for optimization
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-2.5 py-1 bg-white hover:bg-[#F8FAFC] disabled:opacity-50 border border-[#86EFAC] text-[#166534] text-[11px] font-semibold rounded-[4px] inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Change File</span>
+                          </button>
+                        </div>
                       </div>
-                      <input
-                        type="file"
-                        accept=".nc,.tap,.cnc,.ngc,.txt"
-                        onChange={handleUploadUserNC}
-                        className="hidden"
-                      />
-                    </label>
+                    )}
                   </div>
 
                   <div>
@@ -3991,54 +4091,178 @@ export default function App() {
                       step="0.1"
                       min="0.1"
                       max="100"
+                      disabled={isProcessing}
                       value={toolDiameter}
                       onChange={(e) => setToolDiameter(Number(e.target.value))}
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-white focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[#CBD5E1] rounded-[6px] bg-white disabled:bg-[#F8FAFC] focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
 
                   <button
                     type="button"
-                    disabled={isProcessing}
+                    disabled={isProcessing || !ncRawText}
                     onClick={() => runOptimizationNow(ncRawText, toolDiameter, activeMachine)}
-                    className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white text-sm font-medium rounded-[6px] flex items-center justify-center gap-2"
+                    className="w-full py-2.5 px-4 bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-[#94A3B8] disabled:cursor-not-allowed text-white text-sm font-medium rounded-[6px] flex items-center justify-center gap-2 transition-colors"
                   >
-                    <Play className="w-4 h-4" />
-                    <span>{isProcessing ? 'Optimizing...' : 'Run Optimization'}</span>
+                    {isProcessing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Optimizing... ({optProgress}%)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-4 h-4" />
+                        <span>Run Optimization</span>
+                      </>
+                    )}
                   </button>
                 </div>
 
-                {optResult && (
-                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadNC(optResult.optimizedNCContent, ncFileName)}
-                      className="w-full py-2 px-3 bg-[#15803D] hover:bg-[#166534] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>Download Optimized .nc</span>
-                    </button>
+                {/* Download & Save Buttons: Always visible, disabled until optimization finishes */}
+                <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={!optResult || isProcessing}
+                    onClick={() => handleDownloadNC(optResult.optimizedNCContent, ncFileName)}
+                    className={`w-full py-2 px-3 text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5 transition-colors ${
+                      !optResult || isProcessing
+                        ? 'bg-[#E2E8F0] text-[#94A3B8] border border-[#CBD5E1] cursor-not-allowed'
+                        : 'bg-[#15803D] hover:bg-[#166534] text-white cursor-pointer'
+                    }`}
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Optimized .nc</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={handleSaveRunToAccount}
-                      className="w-full py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
-                    >
-                      <Save className="w-4 h-4 text-[#1D4ED8]" />
-                      <span>Save to Account</span>
-                    </button>
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    disabled={!optResult || isProcessing}
+                    onClick={handleSaveRunToAccount}
+                    className={`w-full py-2 px-3 text-xs sm:text-sm font-medium rounded-[6px] border flex items-center justify-center gap-1.5 transition-colors ${
+                      !optResult || isProcessing
+                        ? 'bg-[#F8FAFC] border-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+                        : 'bg-white border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] cursor-pointer'
+                    }`}
+                  >
+                    <Save className={`w-4 h-4 ${!optResult || isProcessing ? 'text-[#94A3B8]' : 'text-[#1D4ED8]'}`} />
+                    <span>Save to Account</span>
+                  </button>
+
+                  {(!optResult || isProcessing) && (
+                    <p className="text-[11px] text-[#64748B] text-center pt-0.5">
+                      Complete &ldquo;Run Optimization&rdquo; to enable download and saving.
+                    </p>
+                  )}
+                </div>
               </div>
 
+              {/* RIGHT COLUMN: VISUAL LOADING PROCESS / 2D BACKPLOT & ANALYSIS RESULTS */}
               <div className="lg:col-span-8 space-y-4">
-                {optError && (
+                {optError && !isProcessing && (
                   <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] p-4 rounded-[6px] text-xs">
                     {optError}
                   </div>
                 )}
 
-                {optResult && (
+                {isProcessing ? (
+                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-8 sm:p-10 space-y-5">
+                    <div className="flex flex-col items-center text-center space-y-3">
+                      <div className="w-12 h-12 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center">
+                        <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
+                      </div>
+                      <div className="space-y-1">
+                        <h2 className="text-base font-bold text-[#0F172A]">
+                          Running NC Code Optimization...
+                        </h2>
+                        <p className="text-xs font-mono text-[#475569]">
+                          {optStageText || 'Processing toolpath geometry...'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="max-w-md mx-auto space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-[#475569]">
+                        <span>File: {ncFileName}</span>
+                        <span className="font-bold text-[#1D4ED8]">{optProgress}%</span>
+                      </div>
+                      <div className="w-full h-2.5 bg-[#E2E8F0] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#1D4ED8] transition-all duration-300 ease-out rounded-full"
+                          style={{ width: `${optProgress}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="max-w-md mx-auto bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-2 text-xs">
+                      {[
+                        { threshold: 18, label: '1. Modal G-code parsing & cutting block extraction' },
+                        { threshold: 56, label: '2. Toolpath sequence & linking optimization' },
+                        { threshold: 88, label: '3. Machine limit checks & 2D backplot generation' }
+                      ].map((step, i) => {
+                        const done = optProgress > step.threshold + 15;
+                        const active = !done && optProgress >= step.threshold;
+                        return (
+                          <div key={i} className="flex items-center gap-2.5 font-mono text-[11px]">
+                            {done ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+                            ) : active ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] shrink-0" />
+                            ) : (
+                              <span className="w-4 h-4 rounded-full border border-[#CBD5E1] inline-block shrink-0" />
+                            )}
+                            <span className={done ? 'text-[#15803D]' : active ? 'text-[#0F172A] font-semibold' : 'text-[#94A3B8]'}>
+                              {step.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : !optResult ? (
+                  <>
+                    {/* EMPTY STATE: 2D Toolpath Backplot Simulation */}
+                    <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-sm font-bold text-[#0F172A]">
+                            2D Toolpath Backplot Simulation
+                          </h2>
+                          <p className="text-xs text-[#64748B] font-mono">
+                            Waiting for user .nc file and optimization run
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="w-full h-[340px] border border-dashed border-[#CBD5E1] rounded-[6px] bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center space-y-2">
+                        <FileCode2 className="w-8 h-8 text-[#94A3B8]" />
+                        <div className="text-xs sm:text-sm font-semibold text-[#334155]">
+                          {ncFileName
+                            ? `Ready to optimize "${ncFileName}"`
+                            : 'No NC Toolpath Loaded'}
+                        </div>
+                        <p className="text-xs text-[#64748B] max-w-md">
+                          {ncFileName
+                            ? 'Click "Run Optimization" on the left panel to generate the 2D toolpath backplot comparison.'
+                            : 'Upload your .nc file in Step 1 and click "Run Optimization" to visualize baseline vs. optimized toolpaths.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* EMPTY STATE: Analysis Results */}
+                    <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-sm font-bold text-[#0F172A]">Analysis Results</h2>
+                        <span className="text-[11px] font-mono bg-[#F1F5F9] border border-[#E2E8F0] text-[#64748B] px-2.5 py-0.5 rounded-[4px]">
+                          Pending Optimization
+                        </span>
+                      </div>
+
+                      <div className="border border-dashed border-[#CBD5E1] rounded-[6px] bg-[#F8FAFC] py-8 px-4 text-center text-xs text-[#64748B]">
+                        Analysis metrics will appear here after you upload an <code className="font-mono">.nc</code> file and complete <strong className="text-[#334155]">Run Optimization</strong>.
+                      </div>
+                    </div>
+                  </>
+                ) : (
                   <>
                     <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -5260,7 +5484,7 @@ export default function App() {
       {/* =====================================================================
           GLOBAL LOADING OVERLAY
       ===================================================================== */}
-      {(Boolean(actionLockMessage) || authBusy || isProcessing) && (
+      {(Boolean(actionLockMessage) || authBusy) && (
         <div
           className="fixed inset-0 z-[70] bg-slate-900/30 backdrop-blur-[1px] flex items-center justify-center p-4 cursor-wait"
           role="status"
