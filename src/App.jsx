@@ -2688,48 +2688,47 @@ export default function App() {
   // ==========================================================================
   // GOOGLE & EMAIL/PASSWORD AUTH HANDLERS
   // ==========================================================================
-  const handleGoogleLogin = async () => {
-    setAuthError('');
-    if (!auth) {
-      setAuthError(
-        'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in with Google.'
-      );
-      return;
-    }
+const handleGoogleLogin = async () => {
+  setAuthError('');
+  if (!auth) {
+    setAuthError(
+      'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in with Google.'
+    );
+    return;
+  }
 
-    isManualAuthFlowRef.current = true;
-    setAuthBusy(true);
-    setAuthAction('google');
-    setActionLockMessage('Waiting for Google Sign-In...');
-    try {
-      await setPersistence(auth, browserLocalPersistence);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, provider);
-      setFirebaseUser(cred.user);
-      setActionLockMessage('Loading account profile...');
-      await resolveGoogleUserProfile(cred.user);
-    } catch (err) {
-      if (err?.code === 'auth/popup-blocked') {
-        setActionLockMessage('Popup blocked. Redirecting to Google...');
-        try {
-          const provider = new GoogleAuthProvider();
-          provider.setCustomParameters({ prompt: 'select_account' });
-          await signInWithRedirect(auth, provider);
-          return;
-        } catch (redirErr) {
-          setAuthError(formatAuthError(redirErr));
-        }
-      } else {
-        setAuthError(formatAuthError(err));
+  isManualAuthFlowRef.current = true;
+  setAuthBusy(true);
+  setAuthAction('google');
+  setActionLockMessage('Waiting for Google Sign-In...');
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    setFirebaseUser(cred.user);
+    setActionLockMessage('Loading account profile...');
+    await resolveGoogleUserProfile(cred.user);
+  } catch (err) {
+    if (err?.code === 'auth/popup-blocked') {
+      setActionLockMessage('Popup blocked. Redirecting to Google...');
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        await signInWithRedirect(auth, provider);
+        return;
+      } catch (redirErr) {
+        setAuthError(formatAuthError(redirErr));
       }
-    } finally {
-      isManualAuthFlowRef.current = false;
-      setAuthBusy(false);
-      setAuthAction('');
-      setActionLockMessage('');
+    } else {
+      setAuthError(formatAuthError(err));
     }
-  };
+  } finally {
+    isManualAuthFlowRef.current = false;
+    setAuthBusy(false);
+    setAuthAction('');
+    setActionLockMessage('');
+  }
+};
 
   const handleGoogleRedirectLogin = async () => {
     setAuthError('');
