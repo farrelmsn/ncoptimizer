@@ -4055,9 +4055,7 @@ export default function App() {
                                 {ncFileName}
                               </div>
                               <div className="text-[11px] font-mono text-[#475569] mt-0.5">
-                                {ncRawText.split(/
-?
-/).length.toLocaleString()} lines &bull;{' '}
+                                {ncRawText.split(/?/).length.toLocaleString()} lines &bull;{' '}
                                 {(ncFileSize / 1024).toFixed(1)} KB
                               </div>
                             </div>
