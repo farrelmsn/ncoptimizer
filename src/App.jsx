@@ -37,7 +37,6 @@ import {
   Plus,
   Edit3,
   Trash2,
-  User,
   Shield,
   CheckCircle2,
   AlertTriangle,
@@ -54,7 +53,8 @@ import {
   Sliders,
   X,
   Loader2,
-  Camera
+  Camera,
+  HelpCircle
 } from 'lucide-react';
 
 // ============================================================================
@@ -396,34 +396,25 @@ function detectMachineFromNC(ncText) {
 }
 
 // ============================================================================
-// REALISTIC SAMPLE .NC G-CODE GENERATORS
+// FALLBACK SAMPLE .NC G-CODE GENERATOR (WHEN NO CUSTOM SAMPLE IS UPLOADED)
 // ============================================================================
-function generateValveBodySampleNC() {
+function generateFallbackSampleNC() {
   const lines = [
     '%',
-    'O01001 (LOWER_VALVE_BODY_ASYMMETRIC_HAAS_VF2)',
+    'O01001 (DEFAULT_SAMPLE_GEOMETRY_HAAS_VF2)',
     '(T7 D=3.0 CR=0.0 - ZMIN=-0.25 - FLAT END MILL)',
     'N10 G90 G17 G21',
     'N20 G53 G0 Z0.',
     'N25 T7 M6',
     'N30 S4000 M3',
-    'N35 G54',
-    '(2D Pocket1)'
+    'N35 G54'
   ];
 
   const pockets = [
-    { cx: -78, cy: 26, w: 22, h: 16, skew: 3, hasLocalRetract: true },
-    { cx: 82, cy: -28, w: 24, h: 14, skew: -4, hasLocalRetract: true },
-    { cx: -48, cy: -34, w: 28, h: 18, skew: 2, hasLocalRetract: true },
-    { cx: 44, cy: 32, w: 26, h: 17, skew: -2, hasLocalRetract: true },
-    { cx: -12, cy: 14, w: 20, h: 24, skew: 5, hasLocalRetract: false },
-    { cx: 14, cy: -18, w: 18, h: 20, skew: -3, hasLocalRetract: true },
-    { cx: -86, cy: -18, w: 16, h: 22, skew: 2, hasLocalRetract: false },
-    { cx: 74, cy: 22, w: 20, h: 18, skew: -3, hasLocalRetract: true },
-    { cx: -32, cy: 36, w: 22, h: 12, skew: 4, hasLocalRetract: false },
-    { cx: 36, cy: -36, w: 24, h: 13, skew: -2, hasLocalRetract: false },
-    { cx: 0, cy: 38, w: 18, h: 12, skew: 1, hasLocalRetract: false },
-    { cx: -16, cy: -38, w: 20, h: 12, skew: -1, hasLocalRetract: false }
+    { cx: -60, cy: 24, w: 22, h: 16, skew: 2, hasLocalRetract: true },
+    { cx: 64, cy: -24, w: 24, h: 14, skew: -3, hasLocalRetract: true },
+    { cx: -42, cy: -28, w: 24, h: 16, skew: 2, hasLocalRetract: false },
+    { cx: 40, cy: 26, w: 22, h: 16, skew: -2, hasLocalRetract: true }
   ];
 
   let n = 45;
@@ -450,64 +441,11 @@ function generateValveBodySampleNC() {
 
     const ow = p.w * 0.48;
     const oh = p.h * 0.48;
-
-    if (p.hasLocalRetract) {
-      lines.push(`N${n} G0 Z5.`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy + oh)} F1200.`); n += 5;
-      lines.push(`N${n} G0 Z4.`); n += 5;
-      lines.push(`N${n} G1 Z-0.25 F30.`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx - ow + p.skew)} Y${f(p.cy + oh)} F150.`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)}`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy - oh)}`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx + ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
-    } else {
-      lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)} F150.`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy - oh)}`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx + ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx - ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
-      lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)}`); n += 5;
-    }
-
-    lines.push(`N${n} G0 Z15.`); n += 5;
-  });
-
-  lines.push(`N${n} M5`);
-  lines.push(`N${n + 5} G53 G0 Z0.`);
-  lines.push(`N${n + 10} M30`);
-  lines.push('%');
-  return lines.join('\n');
-}
-
-function generateFourPocketManifoldSampleNC() {
-  const lines = [
-    '%',
-    'O02004 (FOUR_POCKET_MANIFOLD_HAAS)',
-    '(T1 D=3.0 CR=0.0 - ZMIN=-1.20 - FLAT END MILL)',
-    'N10 G90 G17 G21',
-    'N20 G53 G0 Z0.',
-    'N25 T1 M6',
-    'N30 S5500 M3',
-    'N35 G54'
-  ];
-  let n = 45;
-  const f = (v) => v.toFixed(3);
-  const pockets = [
-    { cx: -45, cy: 25, r: 14 },
-    { cx: 48, cy: -22, r: 16 },
-    { cx: -42, cy: -26, r: 12 },
-    { cx: 44, cy: 26, r: 15 }
-  ];
-
-  pockets.forEach((p, idx) => {
-    lines.push(`N${n} G0 X${f(p.cx - p.r)} Y${f(p.cy)}`); n += 5;
-    if (idx === 0) {
-      lines.push(`N${n} G0 G43 Z15. H1`); n += 5;
-    } else {
-      lines.push(`N${n} G0 Z15.`); n += 5;
-    }
-    lines.push(`N${n} G1 Z-1.200 F60.`); n += 5;
-    lines.push(`N${n} G2 X${f(p.cx + p.r)} Y${f(p.cy)} I${f(p.r)} J0.000 F240.`); n += 5;
-    lines.push(`N${n} G2 X${f(p.cx - p.r)} Y${f(p.cy)} I${f(-p.r)} J0.000`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)} F150.`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx + ow)} Y${f(p.cy - oh)}`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx + ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx - ow + p.skew)} Y${f(p.cy + oh)}`); n += 5;
+    lines.push(`N${n} G1 X${f(p.cx - ow)} Y${f(p.cy - oh)}`); n += 5;
     lines.push(`N${n} G0 Z15.`); n += 5;
   });
 
@@ -1598,86 +1536,6 @@ function buildDynamicMetricRows(metricLabels, result) {
   });
 }
 
-// ============================================================================
-// PRE-POPULATED CATALOG OPTIMIZERS & ACCOUNTS
-// ============================================================================
-const INITIAL_OPTIMIZERS = [
-  {
-    id: 'opt-two-stage-framework',
-    name: 'Two-Stage NC-Based Non-Cutting Optimizer',
-    authorName: 'Farrel Maisoon Maulana',
-    authorEmail: 'farrel.maulana@cnc-research.id',
-    authorPhotoUrl: '',
-    geometrySpec: 'Asymmetric multi-pocket geometry (2D contour-parallel pocket milling)',
-    optimizationCapability:
-      'Optimizes Tool Travel Between Cutting Regions using Open-Path ATSP (OR-Tools) and Toolpath Linking Movements using Direct Linking and Constraint-Based Dijkstra while preserving programmed cutting segments',
-    analysisMetrics: [
-      'Total Non-Cutting Travel (mm)',
-      'Tool Travel Between Cutting Regions (mm)',
-      'Toolpath Linking Movements (mm)',
-      'Cutting Segments',
-      'Cutting Regions'
-    ],
-    sampleKey: 'valvebody',
-    sampleFileName: 'Lower_Valve_Body_Results_Sample.nc',
-    packageFileName: 'TwoStage_NC_Framework_v3.0.zip',
-    createdAt: '2026-12-01'
-  },
-  {
-    id: 'opt-open-path-atsp-sequencer',
-    name: 'Open-Path ATSP Region Sequencer',
-    authorName: 'Farrel Maisoon Maulana',
-    authorEmail: 'farrel.maulana@cnc-research.id',
-    authorPhotoUrl: '',
-    geometrySpec: 'Multi-pocket and multi-island 2D milling operations with disjoint regions',
-    optimizationCapability:
-      'Reorders cutting region visit sequences via directed Euclidean exit-to-entry cost matrix without returning to the initial region',
-    analysisMetrics: [
-      'Tool Travel Between Cutting Regions (mm)',
-      'Total Non-Cutting Travel (mm)',
-      'Non-Cutting Reduction (%)',
-      'Cutting Regions'
-    ],
-    sampleKey: 'fourpocket',
-    sampleFileName: 'Four_Pocket_Manifold_Results_Sample.nc',
-    packageFileName: 'OpenPath_ATSP_Sequencer_v1.4.zip',
-    createdAt: '2026-11-28'
-  }
-];
-
-const INITIAL_ACCOUNTS = [
-  {
-    uid: 'admin-01',
-    name: 'System Administrator',
-    email: 'admin@nccodeoptimizer.org',
-    institution: 'CNC Manufacturing Systems Lab',
-    photoURL: '',
-    role: 'admin',
-    status: 'active',
-    authProvider: 'Google OAuth'
-  },
-  {
-    uid: 'author-01',
-    name: 'Farrel Maisoon Maulana',
-    email: 'farrel.maulana@cnc-research.id',
-    institution: 'Mechanical Engineering — CNC Toolpath Research',
-    photoURL: '',
-    role: 'author',
-    status: 'active',
-    authProvider: 'Google OAuth'
-  },
-  {
-    uid: 'user-01',
-    name: 'Budi Santoso',
-    email: 'budi.cnc@workshop.id',
-    institution: 'Haas VF-2 Production Cell',
-    photoURL: '',
-    role: 'user',
-    status: 'active',
-    authProvider: 'Email/Password'
-  }
-];
-
 function GoogleIcon() {
   return (
     <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -2275,11 +2133,151 @@ function ToolpathBackplotCanvas({
 }
 
 // ============================================================================
+// ABOUT & HELP VIEW COMPONENT
+// ============================================================================
+function AboutAndHelpView({ activeMachine, onEditMachine }) {
+  return (
+    <div className="max-w-4xl mx-auto bg-white border border-[#D8DEE6] rounded-[6px] p-6 sm:p-8 space-y-6 text-xs sm:text-[13px] text-[#334155] leading-relaxed">
+      <div className="border-b border-[#E2E8F0] pb-4 space-y-2">
+        <h1 className="text-xl font-bold text-[#0F172A]">About &amp; Help</h1>
+        <p>
+          <strong className="text-[#0F172A]">NC Code Optimizer</strong> is a browser-based engineering tool for analyzing, simulating, and reducing non-cutting air-time in existing CNC G-code programs (<code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.tap</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.cnc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.ngc</code>). All toolpath parsing, Open-Path ATSP region sequencing, Constraint-Based Dijkstra linking optimization, and 2D backplot rendering execute directly in your browser while preserving 100% of your programmed cutting segments.
+        </p>
+        <p>
+          Out of the box, the workspace is configured for a <strong className="text-[#0F172A]">{activeMachine.name}</strong> ({activeMachine.xTravel} &times; {activeMachine.yTravel} &times; {activeMachine.zTravel} mm work envelope, {activeMachine.safeHeight} mm safe height). Every envelope dimension, feedrate cap, spindle speed bound, and collet limit can be customized anytime under{' '}
+          <button
+            type="button"
+            onClick={onEditMachine}
+            className="text-[#1D4ED8] font-semibold hover:underline"
+          >
+            Edit machine
+          </button>
+          .
+        </p>
+      </div>
+
+      <section className="space-y-2.5">
+        <h2 className="text-base font-bold text-[#0F172A]">
+          From Uploaded .nc File to First Cut on the Machine
+        </h2>
+        <ol className="list-decimal pl-5 space-y-2">
+          <li>
+            <strong className="text-[#0F172A]">Select an optimizer &amp; upload your NC program.</strong> On the <strong className="text-[#0F172A]">Home</strong> page, choose a published toolpath optimizer and click <strong className="text-[#0F172A]">Use This Optimizer</strong>. Upload your CAM-generated <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file, verify the detected cutter diameter, and review any machine envelope or feedrate warnings.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Inspect the 2D Overlay Comparison.</strong> Compare the baseline CAM rapid/retract paths (red dashed lines) against the optimized Open-Path ATSP region sequence (blue dashed arrows) and local linking paths (green solid lines) using the interactive zoom, pan, and playback scrubber.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Hold the stock down properly.</strong> Clamp the workpiece securely to the machine table or fixture plate outside the cutting envelope. For thin sheet stock on desktop routers, use painter&rsquo;s tape and cyanoacrylate glue over a flat sacrificial spoilboard.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Mount the cutter &amp; verify stick-out.</strong> Insert the tool shank fully into the collet or tool holder (at least two-thirds of the shank length) and keep stick-out only as long as the deepest pocket requires.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Set work coordinate zero (G54).</strong> Jog the cutter to the program origin (<code className="font-mono bg-[#F1F5F9] px-1 rounded">X0 Y0</code>) and touch off <code className="font-mono bg-[#F1F5F9] px-1 rounded">Z0</code> on the top surface of the stock (using a tool setter, probe, or paper feeler).
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Verify safe Z height &amp; run an air cut.</strong> Raise Safe Z in <strong className="text-[#0F172A]">Edit machine</strong> if tall clamps sit inside the part footprint. For newly optimized programs, offset <code className="font-mono bg-[#F1F5F9] px-1 rounded">Z0</code> 10–15 mm above the stock first and verify the full sequence in the air before cutting material.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Run the production cut.</strong> Wear safety glasses, close the machine enclosure, keep a hand near Feed Hold / E-Stop during the first pass, and confirm smooth transitions between cutting regions.
+          </li>
+        </ol>
+      </section>
+
+      <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
+        <h2 className="text-base font-bold text-[#0F172A]">Sending the Optimized .nc File to the Machine</h2>
+        <ul className="list-disc pl-5 space-y-1.5">
+          <li>
+            <strong className="text-[#0F172A]">Industrial VMC Controls (Haas NGC / CHC, Fanuc, Mazak, DMG MORI)</strong> — Transfer the downloaded <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> file via USB flash drive or shop-floor Ethernet/DNC into controller memory and run in Graphics/Dry-Run mode first.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Universal G-code Sender (UGS)</strong> — Free cross-platform sender (Windows, macOS, Linux) with real-time toolpath preview, jogging, probing, and work-zero buttons.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Candle &amp; CNCjs</strong> — Lightweight GRBL senders ideal for 3018 desktop routers and Raspberry Pi control stations over USB at 115200 baud.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Offline Hand-Held SD Controller</strong> — Copy the <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file onto the SD card, zero all axes manually, and run an above-stock dry pass since offline pendants do not render a graphical preview.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
+        <h2 className="text-base font-bold text-[#0F172A]">Feeds, Speeds, and Machine Limits in One Minute</h2>
+        <p>
+          Three parameters govern safe material removal: <strong className="text-[#0F172A]">cutting feedrate</strong> (mm/min), <strong className="text-[#0F172A]">axial depth per pass</strong>, and <strong className="text-[#0F172A]">spindle RPM</strong> (<code className="font-mono bg-[#F1F5F9] px-1 rounded">S</code> word). When generating <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code>, any programmed feedrate or spindle speed that exceeds your active machine limits is automatically clamped to your configured maximums.
+        </p>
+        <p>
+          <strong className="text-[#0F172A]">Spindle speed scaling:</strong> Industrial VMCs interpret <code className="font-mono bg-[#F1F5F9] px-1 rounded">S</code> directly in RPM, whereas GRBL controllers scale <code className="font-mono bg-[#F1F5F9] px-1 rounded">S</code> via <code className="font-mono bg-[#F1F5F9] px-1 rounded">$30</code> (maximum spindle speed). Match <strong className="text-[#0F172A]">Spindle maximum</strong> in <strong className="text-[#0F172A]">Edit machine</strong> to your controller&rsquo;s <code className="font-mono bg-[#F1F5F9] px-1 rounded">$30</code> parameter.
+        </p>
+      </section>
+
+      <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
+        <h2 className="text-base font-bold text-[#0F172A]">How Two-Stage Non-Cutting Optimization Works</h2>
+        <ul className="list-disc pl-5 space-y-1.5">
+          <li>
+            <strong className="text-[#0F172A]">Modal G-Code Interpreter</strong> — Parses <code className="font-mono bg-[#F1F5F9] px-1 rounded">G0–G3</code> linear and circular arc blocks (<code className="font-mono bg-[#F1F5F9] px-1 rounded">I/J/R</code>), absolute/incremental modes (<code className="font-mono bg-[#F1F5F9] px-1 rounded">G90/G91</code>), and inch/metric units (<code className="font-mono bg-[#F1F5F9] px-1 rounded">G20/G21</code>) to separate cutting regions from non-cutting retracts and transitions.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Stage 1: Open-Path ATSP Region Sequencing</strong> — Constructs a directed exit-to-entry Euclidean distance matrix across all disjoint cutting regions and solves an open-path tour (fixed entry at region 1, free terminal region) to minimize inter-region air travel.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Stage 2: Direct Linking &amp; Constraint-Based Dijkstra</strong> — Evaluates intra-region local retracts and replaces redundant Z-up/Z-down movements with collision-checked direct links or shortest-path Dijkstra waypoints bounded within cutter-diameter clearance.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
+        <h2 className="text-base font-bold text-[#0F172A]">Safety Self-Checks &amp; Verification</h2>
+        <ul className="list-disc pl-5 space-y-1.5">
+          <li>
+            <strong className="text-[#0F172A]">Cutting Geometry Preservation</strong> — Every programmed <code className="font-mono bg-[#F1F5F9] px-1 rounded">G1/G2/G3</code> cutting segment and cutting depth (<code className="font-mono bg-[#F1F5F9] px-1 rounded">Z</code>) inside each region is preserved intact.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Work Envelope Check</strong> — Part X, Y, and Z spans are verified against your active machine&rsquo;s travel limits and highlighted immediately if any axis exceeds travel.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">Collet &amp; Feedrate Guardrails</strong> — Tool diameter is checked against maximum collet shank capacity, and cutting/plunge feedrates are capped to machine limits.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-2 border-t border-[#E2E8F0] pt-5">
+        <h2 className="text-base font-bold text-[#0F172A]">Supported Controllers &amp; Dialects</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs font-mono text-[#475569]">
+          <span>&bull; Haas NGC / Classic Haas Control (G53/G43/M6)</span>
+          <span>&bull; Fanuc 0i / 31i ISO G-Code</span>
+          <span>&bull; Mazak MAZATROL SmoothG (EIA/ISO)</span>
+          <span>&bull; DMG MORI Siemens / ISO Mode</span>
+          <span>&bull; Tormach PathPilot (LinuxCNC)</span>
+          <span>&bull; GRBL 1.1 &amp; grblHAL</span>
+          <span>&bull; Mach3 / Mach4 &amp; UCCNC</span>
+          <span>&bull; Generic RS-274 (.nc, .tap, .cnc, .ngc)</span>
+        </div>
+      </section>
+
+      <section className="space-y-2 border-t border-[#E2E8F0] pt-5">
+        <h2 className="text-base font-bold text-[#0F172A]">Accounts, Privacy &amp; Workspace Tips</h2>
+        <ul className="list-disc pl-5 space-y-1.5">
+          <li>
+            <strong className="text-[#0F172A]">Roles</strong> — <strong className="text-[#0F172A]">Guests</strong> can run optimizations and download <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> files without signing in. <strong className="text-[#0F172A]">Regular Users</strong> can save optimized runs to their account. <strong className="text-[#0F172A]">Authors</strong> can publish and edit toolpath optimizers with sample <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> previews.
+          </li>
+          <li>
+            <strong className="text-[#0F172A]">2D Backplot Controls</strong> — Scroll the mouse wheel to zoom in/out, click and drag to pan across the workpiece, click the maximize icon to fit view, or use the timeline scrubber to step through the optimized toolpath sequence.
+          </li>
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+// ============================================================================
 // MAIN APPLICATION COMPONENT: NC CODE OPTIMIZER
 // ============================================================================
 export default function App() {
-  // Navigation & Site Configuration (Workspace only opens on "Use This Optimizer")
-  const [activePage, setActivePage] = useState('home'); // 'home' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile'
+  // Navigation & Site Configuration ('home' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile' | 'about')
+  const [activePage, setActivePage] = useState('home');
   const [siteConfig, setSiteConfig] = useState({
     siteTitle: 'NC Code Optimizer',
     siteLogoUrl: '/nc-logo.png',
@@ -2290,10 +2288,10 @@ export default function App() {
   const [activeMachine, setActiveMachine] = useState(() => loadSavedMachine());
   const [isMachineModalOpen, setIsMachineModalOpen] = useState(false);
 
-  // Auth & User State
+  // Auth & User State (Clean: no hardcoded dummy accounts)
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
-  const [accounts, setAccounts] = useState(INITIAL_ACCOUNTS);
+  const [accounts, setAccounts] = useState([]);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authTab, setAuthTab] = useState('signin'); // 'signin' | 'signup'
   const [authError, setAuthError] = useState('');
@@ -2308,15 +2306,15 @@ export default function App() {
   const [pendingGoogleUser, setPendingGoogleUser] = useState(null);
   const isManualAuthFlowRef = useRef(false);
 
-  // Catalog Optimizers & Saved User Runs
-  const [optimizers, setOptimizers] = useState(INITIAL_OPTIMIZERS);
-  const [selectedOptimizer, setSelectedOptimizer] = useState(INITIAL_OPTIMIZERS[0]);
+  // Catalog Optimizers & Saved User Runs (Clean: starts empty, synced from Firestore)
+  const [optimizers, setOptimizers] = useState([]);
+  const [selectedOptimizer, setSelectedOptimizer] = useState(null);
   const [savedRuns, setSavedRuns] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Workspace State
-  const [ncFileName, setNcFileName] = useState('Lower_Valve_Body_Results_Sample.nc');
-  const [ncRawText, setNcRawText] = useState(() => generateValveBodySampleNC());
+  const [ncFileName, setNcFileName] = useState('Results_Optimizer_Sample.nc');
+  const [ncRawText, setNcRawText] = useState(() => generateFallbackSampleNC());
   const [toolDiameter, setToolDiameter] = useState(3.0);
   const [optResult, setOptResult] = useState(null);
   const [optError, setOptError] = useState('');
@@ -2330,7 +2328,7 @@ export default function App() {
   const [progressPct, setProgressPct] = useState(100);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // Author Publish / Edit Form State (No default presets or pre-filled strings)
+  // Author Publish / Edit Form State (No presets, 1 placeholder example each)
   const [editingOptId, setEditingOptId] = useState(null);
   const [formOptName, setFormOptName] = useState('');
   const [formAuthorName, setFormAuthorName] = useState('');
@@ -2602,28 +2600,25 @@ export default function App() {
     const unsubOpt = onSnapshot(
       optCol,
       (snap) => {
-        if (!snap.empty) {
-          const map = new Map();
-          INITIAL_OPTIMIZERS.forEach((o) => map.set(o.id, o));
-          snap.docs.forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
-          setOptimizers(Array.from(map.values()));
-        }
+        const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        setOptimizers(items);
       },
-      () => {}
+      (err) => {
+        console.warn('Optimizers listener error:', err);
+      }
     );
 
     const usersCol = collection(db, 'artifacts', appId, 'public', 'data', 'user_accounts');
     const unsubUsers = onSnapshot(
       usersCol,
       (snap) => {
-        if (!snap.empty) {
-          const map = new Map();
-          INITIAL_ACCOUNTS.forEach((a) => map.set(a.uid, a));
-          snap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
-          setAccounts(Array.from(map.values()));
-        }
+        const items = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+        setAccounts(items);
       },
-      () => {}
+      (err) => {
+        console.warn('Accounts listener error:', err);
+      }
     );
 
     const cfgDoc = doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main');
@@ -2688,47 +2683,47 @@ export default function App() {
   // ==========================================================================
   // GOOGLE & EMAIL/PASSWORD AUTH HANDLERS
   // ==========================================================================
-const handleGoogleLogin = async () => {
-  setAuthError('');
-  if (!auth) {
-    setAuthError(
-      'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in with Google.'
-    );
-    return;
-  }
-
-  isManualAuthFlowRef.current = true;
-  setAuthBusy(true);
-  setAuthAction('google');
-  setActionLockMessage('Waiting for Google Sign-In...');
-  try {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    const cred = await signInWithPopup(auth, provider);
-    setFirebaseUser(cred.user);
-    setActionLockMessage('Loading account profile...');
-    await resolveGoogleUserProfile(cred.user);
-  } catch (err) {
-    if (err?.code === 'auth/popup-blocked') {
-      setActionLockMessage('Popup blocked. Redirecting to Google...');
-      try {
-        const provider = new GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: 'select_account' });
-        await signInWithRedirect(auth, provider);
-        return;
-      } catch (redirErr) {
-        setAuthError(formatAuthError(redirErr));
-      }
-    } else {
-      setAuthError(formatAuthError(err));
+  const handleGoogleLogin = async () => {
+    setAuthError('');
+    if (!auth) {
+      setAuthError(
+        'Firebase Authentication is not configured yet. Set VITE_FIREBASE_* environment variables to sign in with Google.'
+      );
+      return;
     }
-  } finally {
-    isManualAuthFlowRef.current = false;
-    setAuthBusy(false);
-    setAuthAction('');
-    setActionLockMessage('');
-  }
-};
+
+    isManualAuthFlowRef.current = true;
+    setAuthBusy(true);
+    setAuthAction('google');
+    setActionLockMessage('Waiting for Google Sign-In...');
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      setFirebaseUser(cred.user);
+      setActionLockMessage('Loading account profile...');
+      await resolveGoogleUserProfile(cred.user);
+    } catch (err) {
+      if (err?.code === 'auth/popup-blocked') {
+        setActionLockMessage('Popup blocked. Redirecting to Google...');
+        try {
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
+          await signInWithRedirect(auth, provider);
+          return;
+        } catch (redirErr) {
+          setAuthError(formatAuthError(redirErr));
+        }
+      } else {
+        setAuthError(formatAuthError(err));
+      }
+    } finally {
+      isManualAuthFlowRef.current = false;
+      setAuthBusy(false);
+      setAuthAction('');
+      setActionLockMessage('');
+    }
+  };
 
   const handleGoogleRedirectLogin = async () => {
     setAuthError('');
@@ -2742,7 +2737,6 @@ const handleGoogleLogin = async () => {
     setAuthAction('google');
     setActionLockMessage('Redirecting to Google Sign-In...');
     try {
-      await setPersistence(auth, browserLocalPersistence);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       await signInWithRedirect(auth, provider);
@@ -2826,7 +2820,6 @@ const handleGoogleLogin = async () => {
     setAuthAction('email');
     setActionLockMessage('Signing in...');
     try {
-      await setPersistence(auth, browserLocalPersistence);
       const cred = await withTimeout(
         signInWithEmailAndPassword(auth, email, password),
         15000,
@@ -2926,7 +2919,6 @@ const handleGoogleLogin = async () => {
     setAuthAction('signup');
     setActionLockMessage('Creating account...');
     try {
-      await setPersistence(auth, browserLocalPersistence);
       const cred = await withTimeout(
         createUserWithEmailAndPassword(auth, email, password),
         15000,
@@ -2935,7 +2927,13 @@ const handleGoogleLogin = async () => {
       await updateProfile(cred.user, { displayName: name });
       setFirebaseUser(cred.user);
 
-      const safeRole = authRoleChoice === 'author' ? 'author' : 'user';
+      const isDefaultAdmin = email.toLowerCase() === ADMIN_EMAIL;
+      const safeRole = isDefaultAdmin
+        ? 'admin'
+        : authRoleChoice === 'author'
+        ? 'author'
+        : 'user';
+
       const profile = {
         uid: cred.user.uid,
         name,
@@ -2965,7 +2963,9 @@ const handleGoogleLogin = async () => {
       resetAuthModalState();
       notify(
         'success',
-        `Account created as ${safeRole === 'author' ? 'Author' : 'Regular User'}.`
+        `Account created as ${
+          safeRole === 'admin' ? 'Administrator' : safeRole === 'author' ? 'Author' : 'Regular User'
+        }.`
       );
     } catch (err) {
       setAuthError(formatAuthError(err));
@@ -3002,8 +3002,7 @@ const handleGoogleLogin = async () => {
 
   const getOptimizerSampleNC = (opt) => {
     if (opt?.customSampleContent) return opt.customSampleContent;
-    if (opt?.sampleKey === 'fourpocket') return generateFourPocketManifoldSampleNC();
-    return generateValveBodySampleNC();
+    return generateFallbackSampleNC();
   };
 
   const handleUseOptimizer = (opt) => {
@@ -3062,7 +3061,7 @@ const handleGoogleLogin = async () => {
     const record = {
       id: `run-${Date.now()}`,
       fileName: ncFileName,
-      optimizerName: selectedOptimizer?.name || 'Two-Stage NC-Based Non-Cutting Optimizer',
+      optimizerName: selectedOptimizer?.name || 'NC Code Optimizer',
       machineName: activeMachine.name,
       baselineDist: Number(optResult.metrics.baselineTotalNonCutting.toFixed(3)),
       optimizedDist: Number(optResult.metrics.combinedTotalNonCutting.toFixed(3)),
@@ -3134,24 +3133,26 @@ const handleGoogleLogin = async () => {
       .map((m) => m.trim())
       .filter(Boolean);
 
+    const existingOpt = editingOptId ? optimizers.find((o) => o.id === editingOptId) : null;
+
     const payload = {
       id: editingOptId || `opt-${Date.now()}`,
       name: formOptName.trim(),
       authorName: formAuthorName.trim() || currentUser.name,
-      authorEmail: currentUser.email,
-      authorUid: currentUser.uid,
-      authorPhotoUrl: currentUser.photoURL || '',
+      authorEmail: existingOpt?.authorEmail || currentUser.email,
+      authorUid: existingOpt?.authorUid || currentUser.uid,
+      authorPhotoUrl: existingOpt?.authorPhotoUrl || currentUser.photoURL || '',
       geometrySpec: formGeometrySpec.trim(),
       optimizationCapability: formOptCapability.trim(),
       analysisMetrics:
         parsedMetrics.length > 0
           ? parsedMetrics
           : ['Total Non-Cutting Travel (mm)', 'Non-Cutting Reduction (%)'],
-      sampleKey: formSampleContent ? null : 'valvebody',
       sampleFileName: formSampleFileName || 'Results_Optimizer_Sample.nc',
       customSampleContent: formSampleContent || '',
       packageFileName: formPackageFile || 'Custom_NC_Optimizer_Package.zip',
-      createdAt: new Date().toISOString().slice(0, 10)
+      status: existingOpt?.status || 'active',
+      createdAt: existingOpt?.createdAt || new Date().toISOString().slice(0, 10)
     };
 
     setActionLockMessage(editingOptId ? 'Updating optimizer...' : 'Publishing optimizer...');
@@ -3172,24 +3173,39 @@ const handleGoogleLogin = async () => {
           ),
           5000,
           'Save optimizer'
-        ).catch(() => {});
+        );
       }
 
       resetAuthorForm();
       setActivePage('home');
+    } catch (err) {
+      notify('error', `Failed to save optimizer to database: ${err?.message || 'Permission denied'}`);
     } finally {
       setActionLockMessage('');
     }
   };
 
   const handleDeleteOptimizer = async (optId) => {
-    setOptimizers((prev) => prev.filter((o) => o.id !== optId));
-    if (db && firebaseUser) {
-      try {
-        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', optId));
-      } catch (err) {}
+    setActionLockMessage('Deleting optimizer...');
+    try {
+      if (db) {
+        await withTimeout(
+          deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', optId)),
+          6000,
+          'Delete optimizer'
+        );
+      }
+      setOptimizers((prev) => prev.filter((o) => o.id !== optId));
+      if (selectedOptimizer?.id === optId) {
+        setSelectedOptimizer(null);
+      }
+      notify('info', 'Optimizer permanently deleted.');
+    } catch (err) {
+      console.error('Delete optimizer error:', err);
+      notify('error', `Failed to delete optimizer: ${err?.message || 'Permission denied'}`);
+    } finally {
+      setActionLockMessage('');
     }
-    notify('info', 'Optimizer removed.');
   };
 
   // ==========================================================================
@@ -3259,7 +3275,6 @@ const handleGoogleLogin = async () => {
 
       syncProfileToState(updatedUser);
 
-      // Update author metadata on any optimizers created by this user
       const updatedOptimizers = optimizers.map((opt) => {
         const isOwner =
           (opt.authorUid && opt.authorUid === currentUser.uid) ||
@@ -3284,14 +3299,14 @@ const handleGoogleLogin = async () => {
           ),
           5000,
           'Save profile'
-        ).catch(() => {});
+        );
 
         for (const opt of updatedOptimizers) {
           const isOwner =
             (opt.authorUid && opt.authorUid === currentUser.uid) ||
             (opt.authorEmail && opt.authorEmail.toLowerCase() === trimmedEmail.toLowerCase());
-          if (isOwner && !opt.id.startsWith('opt-two-stage') && !opt.id.startsWith('opt-open-path')) {
-            setDoc(
+          if (isOwner) {
+            await setDoc(
               doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
               {
                 authorName: trimmedName,
@@ -3317,35 +3332,109 @@ const handleGoogleLogin = async () => {
   };
 
   // ==========================================================================
-  // ADMIN HANDLERS
+  // ADMIN HANDLERS (AUTO-SUSPEND OPTIMIZERS WHEN ACCOUNT IS SUSPENDED)
   // ==========================================================================
+  const displayedAccounts = useMemo(() => {
+    const map = new Map();
+    accounts.forEach((acc) => map.set(acc.uid, acc));
+    if (currentUser && !map.has(currentUser.uid)) {
+      map.set(currentUser.uid, currentUser);
+    }
+    return Array.from(map.values());
+  }, [accounts, currentUser]);
+
   const toggleAccountStatus = async (uid) => {
-    if (uid === 'admin-01' || uid === currentUser?.uid) {
-      notify('error', 'Primary Administrator account cannot be suspended.');
+    if (uid === currentUser?.uid) {
+      notify('error', 'Your own Administrator account cannot be suspended.');
       return;
     }
 
-    const target = accounts.find((a) => a.uid === uid);
+    const target = displayedAccounts.find((a) => a.uid === uid);
     if (!target) return;
     const nextStatus = target.status === 'active' ? 'inactive' : 'active';
-    const updatedAcc = { ...target, status: nextStatus };
+    const nextOptStatus = nextStatus === 'inactive' ? 'suspended' : 'active';
+    const updatedAcc = { ...target, uid, status: nextStatus };
 
-    setAccounts((prev) => prev.map((acc) => (acc.uid === uid ? updatedAcc : acc)));
-
-    if (db) {
-      try {
-        await setDoc(
-          doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', uid),
-          updatedAcc,
-          { merge: true }
-        );
-      } catch (err) {}
-    }
-
-    notify(
-      'info',
-      `Account "${target.name}" (${target.role.toUpperCase()}) is now ${nextStatus.toUpperCase()}.`
+    const matchingOpts = optimizers.filter(
+      (opt) =>
+        (opt.authorUid && opt.authorUid === uid) ||
+        (opt.authorEmail &&
+          target.email &&
+          opt.authorEmail.toLowerCase() === target.email.toLowerCase())
     );
+
+    setActionLockMessage(
+      nextStatus === 'inactive'
+        ? 'Suspending account and authored optimizers...'
+        : 'Activating account and authored optimizers...'
+    );
+    try {
+      setAccounts((prev) => prev.map((acc) => (acc.uid === uid ? updatedAcc : acc)));
+      setOptimizers((prev) =>
+        prev.map((opt) =>
+          matchingOpts.some((m) => m.id === opt.id)
+            ? { ...opt, status: nextOptStatus }
+            : opt
+        )
+      );
+
+      if (db) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'user_accounts', uid),
+            updatedAcc,
+            { merge: true }
+          ),
+          5000,
+          'Update account status'
+        );
+
+        for (const opt of matchingOpts) {
+          await setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
+            { status: nextOptStatus },
+            { merge: true }
+          );
+        }
+      }
+
+      notify(
+        'info',
+        nextStatus === 'inactive'
+          ? `Account "${target.name}" and ${matchingOpts.length} optimizer(s) are now SUSPENDED.`
+          : `Account "${target.name}" and ${matchingOpts.length} optimizer(s) are now ACTIVE.`
+      );
+    } catch (err) {
+      notify('error', `Failed to update account status: ${err?.message || 'Permission denied'}`);
+    } finally {
+      setActionLockMessage('');
+    }
+  };
+
+  const toggleOptimizerStatus = async (opt) => {
+    const nextStatus = opt.status === 'suspended' ? 'active' : 'suspended';
+    setActionLockMessage('Updating optimizer status...');
+    try {
+      setOptimizers((prev) =>
+        prev.map((item) => (item.id === opt.id ? { ...item, status: nextStatus } : item))
+      );
+      if (db) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
+            { status: nextStatus },
+            { merge: true }
+          ),
+          5000,
+          'Update optimizer status'
+        );
+      }
+      notify('info', `Optimizer "${opt.name}" is now ${nextStatus.toUpperCase()}.`);
+    } catch (err) {
+      notify('error', `Failed to update optimizer status: ${err?.message || 'Permission denied'}`);
+    } finally {
+      setActionLockMessage('');
+    }
   };
 
   const handleSaveAdminConfig = async (e) => {
@@ -3385,14 +3474,24 @@ const handleGoogleLogin = async () => {
   };
 
   const filteredOptimizers = useMemo(() => {
-    return optimizers.filter(
-      (opt) =>
+    return optimizers.filter((opt) => {
+      // Hide suspended optimizers or optimizers whose author account is suspended
+      if (opt.status === 'suspended') return false;
+      const authorAcc = displayedAccounts.find(
+        (a) =>
+          (opt.authorUid && a.uid === opt.authorUid) ||
+          (opt.authorEmail && a.email && a.email.toLowerCase() === opt.authorEmail.toLowerCase())
+      );
+      if (authorAcc && authorAcc.status === 'inactive') return false;
+
+      return (
         opt.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         opt.authorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         opt.geometrySpec.toLowerCase().includes(searchQuery.toLowerCase()) ||
         opt.optimizationCapability.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  }, [optimizers, searchQuery]);
+      );
+    });
+  }, [optimizers, displayedAccounts, searchQuery]);
 
   const dynamicMetricRows = useMemo(
     () => buildDynamicMetricRows(selectedOptimizer?.analysisMetrics, optResult),
@@ -3400,7 +3499,7 @@ const handleGoogleLogin = async () => {
   );
 
   const resolveAuthorAvatar = (opt) => {
-    const matchedAcc = accounts.find(
+    const matchedAcc = displayedAccounts.find(
       (a) =>
         (opt.authorUid && a.uid === opt.authorUid) ||
         (opt.authorEmail && a.email && a.email.toLowerCase() === opt.authorEmail.toLowerCase())
@@ -3415,7 +3514,7 @@ const handleGoogleLogin = async () => {
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#0F172A] flex flex-col font-sans">
       {/* =====================================================================
-          TOP NAVIGATION BAR (WORKSPACE HIDDEN UNTIL "USE THIS OPTIMIZER" CLICKED)
+          TOP NAVIGATION BAR (ABOUT & HELP AT RIGHTMOST POSITION FOR ALL ROLES)
       ===================================================================== */}
       <header className="bg-white border-b border-[#D8DEE6] sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
@@ -3493,6 +3592,20 @@ const handleGoogleLogin = async () => {
                 <span>Admin</span>
               </button>
             )}
+
+            {/* Rightmost Tab for Every Role: About & Help */}
+            <button
+              type="button"
+              onClick={() => setActivePage('about')}
+              className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                activePage === 'about'
+                  ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                  : 'text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>About &amp; Help</span>
+            </button>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -3634,131 +3747,158 @@ const handleGoogleLogin = async () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {filteredOptimizers.map((opt) => {
-                const canEdit =
-                  isAdmin ||
-                  (currentUser?.role === 'author' && opt.authorEmail === currentUser.email);
-                const authorAvatar = resolveAuthorAvatar(opt);
-                const sampleNcForPreview = getOptimizerSampleNC(opt);
-
-                return (
-                  <div
-                    key={opt.id}
-                    className="bg-white border border-[#D8DEE6] rounded-[6px] flex flex-col justify-between overflow-hidden"
-                  >
-                    <div>
-                      {/* Toolpath Preview from Results Optimizer Sample (.nc) */}
-                      <div className="h-40 border-b border-[#D8DEE6] relative">
-                        <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
-                        <span className="absolute top-2 left-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10px] font-mono px-2 py-0.5 rounded-[4px]">
-                          Results Optimizer Sample Toolpath
-                        </span>
-                        <span className="absolute bottom-2 right-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10.5px] font-mono px-2 py-0.5 rounded-[4px]">
-                          {opt.packageFileName || 'optimizer.zip'}
-                        </span>
-                      </div>
-
-                      <div className="p-4 space-y-3">
-                        <div>
-                          <h2 className="text-[15px] font-bold text-[#0F172A] leading-snug">
-                            {opt.name}
-                          </h2>
-                          {/* Circular Author Profile Photo beside Author Name */}
-                          <div className="flex items-center gap-2 mt-1.5">
-                            {authorAvatar ? (
-                              <img
-                                src={authorAvatar}
-                                alt={opt.authorName}
-                                className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] shrink-0"
-                              />
-                            ) : (
-                              <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0">
-                                {getInitials(opt.authorName)}
-                              </div>
-                            )}
-                            <span className="text-xs text-[#475569] font-mono">
-                              Author: <span className="text-[#0F172A] font-medium">{opt.authorName}</span>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="border-t border-[#E2E8F0] pt-2.5 space-y-2 text-xs">
-                          <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
-                            <span className="font-semibold text-[#334155] block mb-0.5">
-                              Target Geometry Specification
-                            </span>
-                            <span className="text-[#475569]">{opt.geometrySpec}</span>
-                          </div>
-
-                          <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
-                            <span className="font-semibold text-[#334155] block mb-0.5">
-                              Optimization Capability
-                            </span>
-                            <span className="text-[#475569] leading-relaxed">
-                              {opt.optimizationCapability}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 pt-0">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleUseOptimizer(opt)}
-                          className="flex-1 py-2 px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
-                        >
-                          <span>Use This Optimizer</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const content = getOptimizerSampleNC(opt);
-                            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement('a');
-                            a.href = url;
-                            a.download = opt.sampleFileName || 'Results_Optimizer_Sample.nc';
-                            a.click();
-                            URL.revokeObjectURL(url);
-                          }}
-                          className="py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] text-xs font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
-                          title="Download Results Optimizer Sample (.nc)"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Results Optimizer Sample (.nc)</span>
-                        </button>
-
-                        {canEdit && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => startEditOptimizer(opt)}
-                              className="p-2 border border-[#CBD5E1] hover:bg-[#F1F5F9] text-[#334155] rounded-[6px]"
-                              title="Edit Optimizer"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteOptimizer(opt.id)}
-                              className="p-2 border border-[#FECACA] hover:bg-[#FEF2F2] text-[#B91C1C] rounded-[6px]"
-                              title="Delete Optimizer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
+            {filteredOptimizers.length === 0 ? (
+              <div className="bg-white border border-dashed border-[#CBD5E1] rounded-[6px] p-10 text-center space-y-3">
+                <div className="text-sm font-semibold text-[#0F172A]">
+                  No published toolpath optimizers available yet
+                </div>
+                <p className="text-xs text-[#64748B] max-w-md mx-auto">
+                  {isAuthorOrAdmin
+                    ? 'Click "+ Add Optimizer" to publish a toolpath optimizer with your Results Optimizer Sample (.nc) file.'
+                    : 'Sign in with an Author or Administrator account to publish a new toolpath optimizer.'}
+                </p>
+                {isAuthorOrAdmin && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetAuthorForm();
+                        setActivePage('publish');
+                      }}
+                      className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Optimizer</span>
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {filteredOptimizers.map((opt) => {
+                  const canEdit =
+                    isAdmin ||
+                    (currentUser?.role === 'author' &&
+                      (opt.authorUid === currentUser.uid || opt.authorEmail === currentUser.email));
+                  const authorAvatar = resolveAuthorAvatar(opt);
+                  const sampleNcForPreview = getOptimizerSampleNC(opt);
+
+                  return (
+                    <div
+                      key={opt.id}
+                      className="bg-white border border-[#D8DEE6] rounded-[6px] flex flex-col justify-between overflow-hidden"
+                    >
+                      <div>
+                        <div className="h-40 border-b border-[#D8DEE6] relative">
+                          <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
+                          <span className="absolute top-2 left-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10px] font-mono px-2 py-0.5 rounded-[4px]">
+                            Results Optimizer Sample Toolpath
+                          </span>
+                          <span className="absolute bottom-2 right-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10.5px] font-mono px-2 py-0.5 rounded-[4px]">
+                            {opt.packageFileName || 'optimizer.zip'}
+                          </span>
+                        </div>
+
+                        <div className="p-4 space-y-3">
+                          <div>
+                            <h2 className="text-[15px] font-bold text-[#0F172A] leading-snug">
+                              {opt.name}
+                            </h2>
+                            <div className="flex items-center gap-2 mt-1.5">
+                              {authorAvatar ? (
+                                <img
+                                  src={authorAvatar}
+                                  alt={opt.authorName}
+                                  className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] shrink-0"
+                                />
+                              ) : (
+                                <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  {getInitials(opt.authorName)}
+                                </div>
+                              )}
+                              <span className="text-xs text-[#475569] font-mono">
+                                Author: <span className="text-[#0F172A] font-medium">{opt.authorName}</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="border-t border-[#E2E8F0] pt-2.5 space-y-2 text-xs">
+                            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                              <span className="font-semibold text-[#334155] block mb-0.5">
+                                Target Geometry Specification
+                              </span>
+                              <span className="text-[#475569]">{opt.geometrySpec}</span>
+                            </div>
+
+                            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                              <span className="font-semibold text-[#334155] block mb-0.5">
+                                Optimization Capability
+                              </span>
+                              <span className="text-[#475569] leading-relaxed">
+                                {opt.optimizationCapability}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-4 pt-0">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleUseOptimizer(opt)}
+                            className="flex-1 py-2 px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
+                          >
+                            <span>Use This Optimizer</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const content = getOptimizerSampleNC(opt);
+                              const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = opt.sampleFileName || 'Results_Optimizer_Sample.nc';
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] text-xs font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
+                            title="Download Results Optimizer Sample (.nc)"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Results Optimizer Sample (.nc)</span>
+                          </button>
+
+                          {canEdit && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEditOptimizer(opt)}
+                                className="p-2 border border-[#CBD5E1] hover:bg-[#F1F5F9] text-[#334155] rounded-[6px]"
+                                title="Edit Optimizer"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteOptimizer(opt.id)}
+                                className="p-2 border border-[#FECACA] hover:bg-[#FEF2F2] text-[#B91C1C] rounded-[6px]"
+                                title="Delete Optimizer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -3824,11 +3964,13 @@ const handleGoogleLogin = async () => {
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="text-[11px] font-mono uppercase text-[#64748B]">Optimizer:</span>
                 <span className="text-xs sm:text-sm font-bold text-[#0F172A] truncate">
-                  {selectedOptimizer?.name}
+                  {selectedOptimizer?.name || 'NC Code Optimizer'}
                 </span>
-                <span className="text-xs font-mono text-[#64748B]">
-                  ({selectedOptimizer?.authorName})
-                </span>
+                {selectedOptimizer?.authorName && (
+                  <span className="text-xs font-mono text-[#64748B]">
+                    ({selectedOptimizer.authorName})
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -4120,7 +4262,7 @@ const handleGoogleLogin = async () => {
                       required
                       value={formOptName}
                       onChange={(e) => setFormOptName(e.target.value)}
-                      placeholder="Example: Hybrid LKH-Dijkstra Pocket Optimizer"
+                      placeholder="Example: Two-Stage NC-Based Non-Cutting Optimizer"
                       className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                     />
                   </div>
@@ -4259,18 +4401,30 @@ const handleGoogleLogin = async () => {
             </div>
 
             <div className="lg:col-span-5 bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3 h-fit">
-              <h2 className="text-sm font-bold text-[#0F172A]">Published Optimizers</h2>
+              <h2 className="text-sm font-bold text-[#0F172A]">Your Published Optimizers</h2>
               <div className="space-y-2.5">
                 {optimizers
-                  .filter((o) => isAdmin || o.authorEmail === currentUser.email)
+                  .filter(
+                    (o) =>
+                      isAdmin ||
+                      o.authorUid === currentUser.uid ||
+                      o.authorEmail === currentUser.email
+                  )
                   .map((opt) => (
                     <div
                       key={opt.id}
                       className="border border-[#E2E8F0] rounded-[6px] p-3 flex items-start justify-between gap-3 bg-[#F8FAFC]"
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-xs text-[#0F172A] truncate">
-                          {opt.name}
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-xs text-[#0F172A] truncate">
+                            {opt.name}
+                          </span>
+                          {opt.status === 'suspended' && (
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded">
+                              SUSPENDED
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] font-mono text-[#64748B] mt-0.5">
                           {opt.packageFileName} &bull; {opt.createdAt}
@@ -4402,13 +4556,13 @@ const handleGoogleLogin = async () => {
         )}
 
         {/* -------------------------------------------------------------------
-            VIEW 5: ADMIN PANEL
+            VIEW 5: ADMIN PANEL (ACCOUNTS + AUTO-SUSPENDED OPTIMIZERS + BRANDING)
         ------------------------------------------------------------------- */}
         {activePage === 'admin' && isAdmin && (
           <div className="space-y-6">
             <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3">
               <h1 className="text-base font-bold text-[#0F172A]">
-                User & Author Account Management
+                User &amp; Author Account Management
               </h1>
 
               <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
@@ -4416,14 +4570,14 @@ const handleGoogleLogin = async () => {
                   <thead>
                     <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] font-mono text-[#475569]">
                       <th className="py-2.5 px-3">Name</th>
-                      <th className="py-2.5 px-3">Email & Provider</th>
+                      <th className="py-2.5 px-3">Email &amp; Provider</th>
                       <th className="py-2.5 px-3">Role</th>
                       <th className="py-2.5 px-3">Status</th>
                       <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
-                    {accounts.map((acc) => (
+                    {displayedAccounts.map((acc) => (
                       <tr key={acc.uid}>
                         <td className="py-2.5 px-3 font-medium text-[#0F172A]">
                           <div className="flex items-center gap-2">
@@ -4463,7 +4617,7 @@ const handleGoogleLogin = async () => {
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right">
-                          {acc.role !== 'admin' && (
+                          {acc.uid !== currentUser?.uid && acc.role !== 'admin' && (
                             <button
                               type="button"
                               onClick={() => toggleAccountStatus(acc.uid)}
@@ -4501,50 +4655,76 @@ const handleGoogleLogin = async () => {
                 </button>
               </div>
 
-              <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] font-mono text-[#475569]">
-                      <th className="py-2.5 px-3">Optimizer Name</th>
-                      <th className="py-2.5 px-3">Author</th>
-                      <th className="py-2.5 px-3">Package</th>
-                      <th className="py-2.5 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E2E8F0]">
-                    {optimizers.map((opt) => (
-                      <tr key={opt.id}>
-                        <td className="py-2.5 px-3 font-medium text-[#0F172A]">{opt.name}</td>
-                        <td className="py-2.5 px-3 text-[#334155]">{opt.authorName}</td>
-                        <td className="py-2.5 px-3 font-mono text-[#64748B]">
-                          {opt.packageFileName}
-                        </td>
-                        <td className="py-2.5 px-3 text-right space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={() => startEditOptimizer(opt)}
-                            className="px-2.5 py-1 border border-[#CBD5E1] rounded text-xs hover:bg-[#F1F5F9]"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteOptimizer(opt.id)}
-                            className="px-2.5 py-1 border border-[#FECACA] text-[#B91C1C] rounded text-xs hover:bg-[#FEF2F2]"
-                          >
-                            Delete
-                          </button>
-                        </td>
+              {optimizers.length === 0 ? (
+                <div className="text-center py-6 text-xs text-[#64748B] border border-dashed border-[#CBD5E1] rounded-[6px]">
+                  No published optimizers in database.
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] font-mono text-[#475569]">
+                        <th className="py-2.5 px-3">Optimizer Name</th>
+                        <th className="py-2.5 px-3">Author</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3 text-right">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0]">
+                      {optimizers.map((opt) => (
+                        <tr key={opt.id}>
+                          <td className="py-2.5 px-3 font-medium text-[#0F172A]">
+                            {opt.name}
+                            <div className="text-[10.5px] font-mono text-[#64748B]">
+                              {opt.packageFileName}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-[#334155]">{opt.authorName}</td>
+                          <td className="py-2.5 px-3 font-mono">
+                            {opt.status === 'suspended' ? (
+                              <span className="text-[#B91C1C] font-semibold">SUSPENDED</span>
+                            ) : (
+                              <span className="text-[#15803D] font-semibold">ACTIVE</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-right space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleOptimizerStatus(opt)}
+                              className={`px-2.5 py-1 border rounded text-xs ${
+                                opt.status === 'suspended'
+                                  ? 'border-[#BBF7D0] text-[#15803D] hover:bg-[#F0FDF4]'
+                                  : 'border-[#FDE68A] text-[#B45309] hover:bg-[#FFFBEB]'
+                              }`}
+                            >
+                              {opt.status === 'suspended' ? 'Activate' : 'Suspend'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startEditOptimizer(opt)}
+                              className="px-2.5 py-1 border border-[#CBD5E1] rounded text-xs hover:bg-[#F1F5F9]"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOptimizer(opt.id)}
+                              className="px-2.5 py-1 border border-[#FECACA] text-[#B91C1C] rounded text-xs hover:bg-[#FEF2F2]"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4">
               <h2 className="text-base font-bold text-[#0F172A]">
-                Website Branding & Configuration Editor
+                Website Branding &amp; Configuration Editor
               </h2>
 
               <form onSubmit={handleSaveAdminConfig} className="space-y-4 text-xs">
@@ -4630,7 +4810,6 @@ const handleGoogleLogin = async () => {
             </div>
 
             <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
-              {/* Circular Profile Photo Upload */}
               <div className="flex items-center gap-4 bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5">
                 {profilePhotoUrl ? (
                   <img
@@ -4712,7 +4891,7 @@ const handleGoogleLogin = async () => {
                   type="text"
                   value={profileInstitution}
                   onChange={(e) => setProfileInstitution(e.target.value)}
-                  placeholder="e.g., CNC Manufacturing Systems Lab"
+                  placeholder="e.g., Telkom University — CNC Manufacturing Lab"
                   className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                 />
               </div>
@@ -4783,6 +4962,16 @@ const handleGoogleLogin = async () => {
             </form>
           </div>
         )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 7: ABOUT & HELP (AVAILABLE FOR ALL ROLES AT RIGHTMOST TAB)
+        ------------------------------------------------------------------- */}
+        {activePage === 'about' && (
+          <AboutAndHelpView
+            activeMachine={activeMachine}
+            onEditMachine={() => setIsMachineModalOpen(true)}
+          />
+        )}
       </main>
 
       <YourMachineModal
@@ -4793,7 +4982,7 @@ const handleGoogleLogin = async () => {
       />
 
       {/* =====================================================================
-          ACCOUNT SIGN-IN / CREATE ACCOUNT MODAL (GOOGLE OAUTH + EMAIL/PASSWORD)
+          ACCOUNT SIGN-IN / CREATE ACCOUNT MODAL
       ===================================================================== */}
       {showAuthModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
