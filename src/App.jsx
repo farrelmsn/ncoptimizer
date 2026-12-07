@@ -2214,21 +2214,6 @@ function AboutAndHelpView({ activeMachine, onEditMachine }) {
       </section>
 
       <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">How Two-Stage Non-Cutting Optimization Works</h2>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>
-            <strong className="text-[#0F172A]">Modal G-Code Interpreter</strong> — Parses <code className="font-mono bg-[#F1F5F9] px-1 rounded">G0–G3</code> linear and circular arc blocks (<code className="font-mono bg-[#F1F5F9] px-1 rounded">I/J/R</code>), absolute/incremental modes (<code className="font-mono bg-[#F1F5F9] px-1 rounded">G90/G91</code>), and inch/metric units (<code className="font-mono bg-[#F1F5F9] px-1 rounded">G20/G21</code>) to separate cutting regions from non-cutting retracts and transitions.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Stage 1: Open-Path ATSP Region Sequencing</strong> — Constructs a directed exit-to-entry Euclidean distance matrix across all disjoint cutting regions and solves an open-path tour (fixed entry at region 1, free terminal region) to minimize inter-region air travel.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Stage 2: Direct Linking &amp; Constraint-Based Dijkstra</strong> — Evaluates intra-region local retracts and replaces redundant Z-up/Z-down movements with collision-checked direct links or shortest-path Dijkstra waypoints bounded within cutter-diameter clearance.
-          </li>
-        </ul>
-      </section>
-
-      <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
         <h2 className="text-base font-bold text-[#0F172A]">Safety Self-Checks &amp; Verification</h2>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
