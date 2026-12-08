@@ -27,7 +27,8 @@ import {
   setDoc,
   addDoc,
   deleteDoc,
-  onSnapshot
+  onSnapshot,
+  increment
 } from 'firebase/firestore';
 import {
   Play,
@@ -2136,99 +2137,381 @@ function ToolpathBackplotCanvas({
 }
 
 // ============================================================================
-// ABOUT & HELP VIEW COMPONENT
+// DEFAULT ABOUT & HELP CONTENT (EDITABLE BY ADMIN)
 // ============================================================================
-function AboutAndHelpView({ activeMachine, onEditMachine }) {
+const ABOUT_STORAGE_KEY = 'nc_code_optimizer_about_v1';
+
+const DEFAULT_ABOUT_CONTENT = {
+  title: 'About & Help',
+  overviewParagraph1:
+    'NC Code Optimizer is a web-based platform that serves as a unified hub for hosting, discovering, simulating, and running CNC G-code optimizers (.nc, .tap, .cnc, .ngc) created by various developers. The platform is completely machine-agnostic and method-agnostic—the target machine type, axis configuration, target workpiece geometry, and optimization objectives depend entirely on each optimizer published by its developer.',
+  overviewParagraph2:
+    'You can configure your own machine work envelope, feedrate limits, spindle speed bounds, safe Z height, and tool collet capacity anytime under Edit machine so that toolpath checks and generated outputs align with the specific CNC equipment you operate.',
+  howToUseTitle: 'How to Use NC Code Optimizer',
+  howToUseSteps: [
+    'Select an optimizer. On the Home page, browse the catalog of published optimizers, review each developer’s target geometry specification, optimization capability, and sample toolpath preview, then click Use This Optimizer to open the workspace.',
+    'Configure your machine and upload your NC file. Adjust your machine parameters under Edit machine if needed, then upload your .nc file. The cutter diameter is detected automatically from the G-code header when available, or can be entered manually in millimeters.',
+    'Run the optimizer and check warnings. Click Run Optimization to execute the selected optimizer and generate an updated G-code program. Any part dimensions, cutter sizes, feedrates, or spindle speeds that exceed your configured machine profile limits are flagged immediately.',
+    'Inspect the 2D toolpath simulation. Use the Overlay Comparison, Baseline NC, and Optimized NC views to inspect and compare the toolpath on the 2D canvas. Scroll to zoom, drag to pan, and use the timeline scrubber to step through the sequence.',
+    'Download or save your result. Once optimization finishes, download the _OPTIMIZED.nc output directly to your computer, or sign in to save optimization records and files to your account.'
+  ],
+  beforeRunningTitle: 'Before Running on Your CNC Machine',
+  beforeRunningItems: [
+    'Verify work coordinate zero (G54). Confirm that the workpiece origin (X0 Y0 Z0) on your machine controller matches the coordinate setup used in your G-code file.',
+    'Check Safe Z clearance. Ensure the Safe height above the stock setting in Edit machine clears all vises, clamps, and fixtures on your machine table.',
+    'Perform a dry run first. Always verify generated G-code in your controller’s graphics simulator or run an above-stock air cut before machining actual material.'
+  ],
+  safetyChecksTitle: 'Machine Profiles & Safety Checks',
+  safetyChecksItems: [
+    'Work Envelope Verification: Compares the overall X, Y, and Z span of the toolpath against your configured machine axis travel limits.',
+    'Feedrate & Spindle Guardrails: Ensures cutting feedrates, plunge rates, and spindle RPM values remain within your configured machine bounds.',
+    'Tool & Collet Check: Alerts you if the specified cutter diameter exceeds the maximum shank size supported by your machine’s collet or tool holder.'
+  ],
+  supportedControllersTitle: 'Supported Controllers & Formats',
+  supportedControllersText:
+    'NC Code Optimizer supports standard RS-274 G-code files (.nc, .tap, .cnc, .ngc, .txt) across industrial and desktop CNC controllers, including Haas, Fanuc, Mazak, DMG MORI, Tormach PathPilot, GRBL, and Mach3/Mach4.',
+  accountRolesTitle: 'Account Roles',
+  accountRolesItems: [
+    'Guest Users: Can browse published optimizers, upload .nc files, run 2D simulations, and download _OPTIMIZED.nc files without signing in.',
+    'Regular Users: Can save optimization history and download previously generated .nc files from the Saved .nc tab, as well as edit their profile.',
+    'Developers: Can publish, edit, and manage their own optimizers on the Home catalog along with sample .nc toolpath previews.'
+  ]
+};
+
+function loadSavedAboutContent() {
+  try {
+    const raw = localStorage.getItem(ABOUT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...DEFAULT_ABOUT_CONTENT, ...parsed };
+      }
+    }
+  } catch (e) {}
+  return { ...DEFAULT_ABOUT_CONTENT };
+}
+
+function renderBoldLeadItem(text) {
+  const colonIdx = text.indexOf(':');
+  const dotIdx = text.indexOf('.');
+  let splitIdx = -1;
+  if (colonIdx > 0 && colonIdx <= 45 && (dotIdx === -1 || colonIdx < dotIdx)) {
+    splitIdx = colonIdx + 1;
+  } else if (dotIdx > 0 && dotIdx <= 55) {
+    splitIdx = dotIdx + 1;
+  }
+  if (splitIdx > 0) {
+    return (
+      <>
+        <strong className="text-[#0F172A]">{text.slice(0, splitIdx)}</strong>
+        {text.slice(splitIdx)}
+      </>
+    );
+  }
+  return text;
+}
+
+// ============================================================================
+// ABOUT & HELP VIEW COMPONENT (WITH ADMIN EDIT MODE)
+// ============================================================================
+function AboutAndHelpView({
+  activeMachine,
+  onEditMachine,
+  aboutContent,
+  isAdmin,
+  isEditing,
+  setIsEditing,
+  onSaveAboutContent,
+  onResetAboutContent
+}) {
+  const [draft, setDraft] = useState(aboutContent);
+
+  useEffect(() => {
+    setDraft(aboutContent);
+  }, [aboutContent, isEditing]);
+
+  const handleListTextChange = (key, rawLines) => {
+    const arr = rawLines
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    setDraft((prev) => ({ ...prev, [key]: arr }));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSaveAboutContent(draft);
+    setIsEditing(false);
+  };
+
+  if (isAdmin && isEditing) {
+    return (
+      <div className="max-w-4xl mx-auto bg-white border border-[#D8DEE6] rounded-[6px] p-6 sm:p-8 space-y-5 text-xs">
+        <div className="border-b border-[#E2E8F0] pb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold text-[#0F172A]">Edit About &amp; Help Content</h1>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Changes saved here will immediately update the About &amp; Help page for all visitors.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onResetAboutContent();
+                setIsEditing(false);
+              }}
+              className="px-3 py-1.5 bg-white border border-[#FECACA] text-[#B91C1C] hover:bg-[#FEF2F2] rounded-[6px] font-medium"
+            >
+              Reset Default
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsEditing(false)}
+              className="px-3 py-1.5 bg-white border border-[#CBD5E1] text-[#334155] hover:bg-[#F8FAFC] rounded-[6px] font-medium"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block font-semibold text-[#334155] mb-1">Page Heading</label>
+            <input
+              type="text"
+              required
+              value={draft.title}
+              onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
+              className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#334155] mb-1">
+              Overview Paragraph 1
+            </label>
+            <textarea
+              rows={3}
+              required
+              value={draft.overviewParagraph1}
+              onChange={(e) => setDraft((p) => ({ ...p, overviewParagraph1: e.target.value }))}
+              className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#334155] mb-1">
+              Overview Paragraph 2 (Machine Configuration Note)
+            </label>
+            <textarea
+              rows={2}
+              value={draft.overviewParagraph2}
+              onChange={(e) => setDraft((p) => ({ ...p, overviewParagraph2: e.target.value }))}
+              className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-t border-[#E2E8F0] pt-4">
+            <div>
+              <label className="block font-semibold text-[#334155] mb-1">
+                Section 1 Title
+              </label>
+              <input
+                type="text"
+                value={draft.howToUseTitle}
+                onChange={(e) => setDraft((p) => ({ ...p, howToUseTitle: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] mb-2"
+              />
+              <label className="block text-[11px] text-[#64748B] mb-1">
+                Steps (one numbered step per line)
+              </label>
+              <textarea
+                rows={6}
+                value={(draft.howToUseSteps || []).join('\n')}
+                onChange={(e) => handleListTextChange('howToUseSteps', e.target.value)}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] leading-relaxed"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[#334155] mb-1">
+                Section 2 Title
+              </label>
+              <input
+                type="text"
+                value={draft.beforeRunningTitle}
+                onChange={(e) => setDraft((p) => ({ ...p, beforeRunningTitle: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] mb-2"
+              />
+              <label className="block text-[11px] text-[#64748B] mb-1">
+                Checklist items (one bullet per line)
+              </label>
+              <textarea
+                rows={4}
+                value={(draft.beforeRunningItems || []).join('\n')}
+                onChange={(e) => handleListTextChange('beforeRunningItems', e.target.value)}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] leading-relaxed"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[#334155] mb-1">
+                Section 3 Title
+              </label>
+              <input
+                type="text"
+                value={draft.safetyChecksTitle}
+                onChange={(e) => setDraft((p) => ({ ...p, safetyChecksTitle: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] mb-2"
+              />
+              <label className="block text-[11px] text-[#64748B] mb-1">
+                Safety check items (one bullet per line)
+              </label>
+              <textarea
+                rows={4}
+                value={(draft.safetyChecksItems || []).join('\n')}
+                onChange={(e) => handleListTextChange('safetyChecksItems', e.target.value)}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] leading-relaxed"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[#334155] mb-1">
+                Section 4 Title
+              </label>
+              <input
+                type="text"
+                value={draft.supportedControllersTitle}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, supportedControllersTitle: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] mb-2"
+              />
+              <textarea
+                rows={3}
+                value={draft.supportedControllersText}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, supportedControllersText: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] leading-relaxed"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[#334155] mb-1">
+                Section 5 Title
+              </label>
+              <input
+                type="text"
+                value={draft.accountRolesTitle}
+                onChange={(e) => setDraft((p) => ({ ...p, accountRolesTitle: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] mb-2"
+              />
+              <label className="block text-[11px] text-[#64748B] mb-1">
+                Account role descriptions (one bullet per line)
+              </label>
+              <textarea
+                rows={4}
+                value={(draft.accountRolesItems || []).join('\n')}
+                onChange={(e) => handleListTextChange('accountRolesItems', e.target.value)}
+                className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] leading-relaxed"
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#E2E8F0] flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsEditing(false)}
+              className="px-4 py-2 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] font-medium rounded-[6px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium rounded-[6px] flex items-center gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save About &amp; Help</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-4xl mx-auto bg-white border border-[#D8DEE6] rounded-[6px] p-6 sm:p-8 space-y-6 text-xs sm:text-[13px] text-[#334155] leading-relaxed">
-      <div className="border-b border-[#E2E8F0] pb-4 space-y-2">
-        <h1 className="text-xl font-bold text-[#0F172A]">About &amp; Help</h1>
-        <p>
-          <strong className="text-[#0F172A]">NC Code Optimizer</strong> is a web-based platform that serves as a unified hub for hosting, discovering, simulating, and running CNC G-code optimizers (<code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.tap</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.cnc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.ngc</code>) created by various authors. The platform is completely machine-agnostic and method-agnostic&mdash;the target machine type, axis configuration, target workpiece geometry, and optimization objectives depend entirely on each optimizer published by its author.
-        </p>
-        <p>
-          You can configure your own machine work envelope, feedrate limits, spindle speed bounds, safe Z height, and tool collet capacity anytime under{' '}
+      <div className="border-b border-[#E2E8F0] pb-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-bold text-[#0F172A]">{aboutContent.title}</h1>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className="px-3 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit About &amp; Help</span>
+            </button>
+          )}
+        </div>
+        <p>{aboutContent.overviewParagraph1}</p>
+        {aboutContent.overviewParagraph2 && <p>{aboutContent.overviewParagraph2}</p>}
+        <p className="text-xs text-[#475569]">
+          Active machine profile:{' '}
+          <strong className="text-[#0F172A]">{activeMachine.name}</strong> &mdash;{' '}
           <button
             type="button"
             onClick={onEditMachine}
             className="text-[#1D4ED8] font-semibold hover:underline"
           >
             Edit machine
-          </button>{' '}
-          so that toolpath checks and generated outputs align with the specific CNC equipment you operate (currently set to <strong className="text-[#0F172A]">{activeMachine.name}</strong>).
+          </button>
         </p>
       </div>
 
       <section className="space-y-2.5">
-        <h2 className="text-base font-bold text-[#0F172A]">How to Use NC Code Optimizer</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">{aboutContent.howToUseTitle}</h2>
         <ol className="list-decimal pl-5 space-y-2">
-          <li>
-            <strong className="text-[#0F172A]">Select an optimizer.</strong> On the <strong className="text-[#0F172A]">Home</strong> page, browse the catalog of published optimizers, review each author&rsquo;s target geometry specification, optimization capability, and sample toolpath preview, then click <strong className="text-[#0F172A]">Use This Optimizer</strong> to open the workspace.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Configure your machine and upload your NC file.</strong> Adjust your machine parameters under <strong className="text-[#0F172A]">Edit machine</strong> if needed, then upload your <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> file. The cutter diameter is detected automatically from the G-code header when available, or can be entered manually in millimeters.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Run the optimizer and check warnings.</strong> Click <strong className="text-[#0F172A]">Run Optimization</strong> to execute the selected optimizer and generate an updated G-code program. Any part dimensions, cutter sizes, feedrates, or spindle speeds that exceed your configured machine profile limits are flagged immediately.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Inspect the 2D toolpath simulation.</strong> Use the <strong className="text-[#0F172A]">Overlay Comparison</strong>, <strong className="text-[#0F172A]">Baseline NC</strong>, and <strong className="text-[#0F172A]">Optimized NC</strong> views to inspect and compare the toolpath on the 2D canvas. Scroll to zoom, drag to pan, and use the timeline scrubber to step through the sequence.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Download or save your result.</strong> Once optimization finishes, download the <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> output directly to your computer, or sign in to save optimization records and files to your account.
-          </li>
+          {(aboutContent.howToUseSteps || []).map((step, idx) => (
+            <li key={idx}>{renderBoldLeadItem(step)}</li>
+          ))}
         </ol>
       </section>
 
       <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Before Running on Your CNC Machine</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">{aboutContent.beforeRunningTitle}</h2>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>
-            <strong className="text-[#0F172A]">Verify work coordinate zero (G54).</strong> Confirm that the workpiece origin (<code className="font-mono bg-[#F1F5F9] px-1 rounded">X0 Y0 Z0</code>) on your machine controller matches the coordinate setup used in your G-code file.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Check Safe Z clearance.</strong> Ensure the <strong className="text-[#0F172A]">Safe height above the stock</strong> setting in <strong className="text-[#0F172A]">Edit machine</strong> clears all vises, clamps, and fixtures on your machine table.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Perform a dry run first.</strong> Always verify generated G-code in your controller&rsquo;s graphics simulator or run an above-stock air cut before machining actual material.
-          </li>
+          {(aboutContent.beforeRunningItems || []).map((item, idx) => (
+            <li key={idx}>{renderBoldLeadItem(item)}</li>
+          ))}
         </ul>
       </section>
 
       <section className="space-y-2.5 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Machine Profiles &amp; Safety Checks</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">{aboutContent.safetyChecksTitle}</h2>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>
-            <strong className="text-[#0F172A]">Work Envelope Verification:</strong> Compares the overall X, Y, and Z span of the toolpath against your configured machine axis travel limits.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Feedrate &amp; Spindle Guardrails:</strong> Ensures cutting feedrates, plunge rates, and spindle RPM values remain within your configured machine bounds.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Tool &amp; Collet Check:</strong> Alerts you if the specified cutter diameter exceeds the maximum shank size supported by your machine&rsquo;s collet or tool holder.
-          </li>
+          {(aboutContent.safetyChecksItems || []).map((item, idx) => (
+            <li key={idx}>{renderBoldLeadItem(item)}</li>
+          ))}
         </ul>
       </section>
 
       <section className="space-y-2 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Supported Controllers &amp; Formats</h2>
-        <p>
-          NC Code Optimizer supports standard RS-274 G-code files (<code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.tap</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.cnc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.ngc</code>, <code className="font-mono bg-[#F1F5F9] px-1 rounded">.txt</code>) across industrial and desktop CNC controllers, including Haas, Fanuc, Mazak, DMG MORI, Tormach PathPilot, GRBL, and Mach3/Mach4.
-        </p>
+        <h2 className="text-base font-bold text-[#0F172A]">
+          {aboutContent.supportedControllersTitle}
+        </h2>
+        <p>{aboutContent.supportedControllersText}</p>
       </section>
 
       <section className="space-y-2 border-t border-[#E2E8F0] pt-5">
-        <h2 className="text-base font-bold text-[#0F172A]">Account Roles</h2>
+        <h2 className="text-base font-bold text-[#0F172A]">{aboutContent.accountRolesTitle}</h2>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>
-            <strong className="text-[#0F172A]">Guest Users:</strong> Can browse published optimizers, upload <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> files, run 2D simulations, and download <code className="font-mono bg-[#F1F5F9] px-1 rounded">_OPTIMIZED.nc</code> files without signing in.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Regular Users:</strong> Can save optimization history and download previously generated <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> files from the <strong className="text-[#0F172A]">Saved .nc</strong> tab, as well as edit their profile.
-          </li>
-          <li>
-            <strong className="text-[#0F172A]">Authors:</strong> Can publish, edit, and manage their own optimizers on the <strong className="text-[#0F172A]">Home</strong> catalog along with sample <code className="font-mono bg-[#F1F5F9] px-1 rounded">.nc</code> toolpath previews.
-          </li>
+          {(aboutContent.accountRolesItems || []).map((item, idx) => (
+            <li key={idx}>{renderBoldLeadItem(item)}</li>
+          ))}
         </ul>
       </section>
     </div>
@@ -2250,6 +2533,8 @@ export default function App() {
 
   const [activeMachine, setActiveMachine] = useState(() => loadSavedMachine());
   const [isMachineModalOpen, setIsMachineModalOpen] = useState(false);
+  const [aboutContent, setAboutContent] = useState(() => loadSavedAboutContent());
+  const [isEditingAbout, setIsEditingAbout] = useState(false);
 
   // Auth & User State (Clean: no hardcoded dummy accounts)
   const [firebaseUser, setFirebaseUser] = useState(null);
@@ -2453,7 +2738,7 @@ export default function App() {
       photoURL: googlePhoto
     });
     setAuthNameInput(gUser.displayName || '');
-    setAuthRoleChoice((prev) => (prev === 'author' ? 'author' : 'user'));
+    setAuthRoleChoice((prev) => (prev === 'developer' || prev === 'author' ? 'developer' : 'user'));
   };
 
   // ==========================================================================
@@ -2600,6 +2885,13 @@ export default function App() {
             siteLogoUrl: data.siteLogoUrl || prev.siteLogoUrl || '/nc-logo.png'
           }));
           if (data.siteTitle) setAdminTitleDraft(data.siteTitle);
+          if (data.aboutHelpContent && typeof data.aboutHelpContent === 'object') {
+            const mergedAbout = { ...DEFAULT_ABOUT_CONTENT, ...data.aboutHelpContent };
+            setAboutContent(mergedAbout);
+            try {
+              localStorage.setItem(ABOUT_STORAGE_KEY, JSON.stringify(mergedAbout));
+            } catch (e) {}
+          }
         }
       },
       () => {}
@@ -2724,7 +3016,7 @@ export default function App() {
     setAuthError('');
 
     try {
-      const safeRole = authRoleChoice === 'author' ? 'author' : 'user';
+      const safeRole = authRoleChoice === 'developer' || authRoleChoice === 'author' ? 'developer' : 'user';
       const profile = {
         uid: pendingGoogleUser.uid,
         name: authNameInput.trim() || pendingGoogleUser.name,
@@ -2754,7 +3046,7 @@ export default function App() {
       resetAuthModalState();
       notify(
         'success',
-        `Account created with Google as ${safeRole === 'author' ? 'Author' : 'Regular User'}.`
+        `Account created with Google as ${safeRole === 'developer' ? 'Developer' : 'Regular User'}.`
       );
     } catch (err) {
       setAuthError(formatAuthError(err));
@@ -2897,8 +3189,8 @@ export default function App() {
       const isDefaultAdmin = email.toLowerCase() === ADMIN_EMAIL;
       const safeRole = isDefaultAdmin
         ? 'admin'
-        : authRoleChoice === 'author'
-        ? 'author'
+        : authRoleChoice === 'developer' || authRoleChoice === 'author'
+        ? 'developer'
         : 'user';
 
       const profile = {
@@ -2931,7 +3223,7 @@ export default function App() {
       notify(
         'success',
         `Account created as ${
-          safeRole === 'admin' ? 'Administrator' : safeRole === 'author' ? 'Author' : 'Regular User'
+          safeRole === 'admin' ? 'Administrator' : safeRole === 'developer' ? 'Developer' : 'Regular User'
         }.`
       );
     } catch (err) {
@@ -2947,6 +3239,33 @@ export default function App() {
   // ==========================================================================
   // WORKSPACE EXECUTION HANDLERS
   // ==========================================================================
+  const incrementOptimizerUsageCount = async (optimizerId) => {
+    if (!optimizerId) return;
+    setOptimizers((prev) =>
+      prev.map((item) =>
+        item.id === optimizerId
+          ? { ...item, usageCount: Number(item.usageCount || 0) + 1 }
+          : item
+      )
+    );
+    setSelectedOptimizer((prev) =>
+      prev && prev.id === optimizerId
+        ? { ...prev, usageCount: Number(prev.usageCount || 0) + 1 }
+        : prev
+    );
+    if (db) {
+      try {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', optimizerId),
+          { usageCount: increment(1) },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Failed to increment optimizer usageCount in Firestore:', err);
+      }
+    }
+  };
+
   const runOptimizationNow = (text = ncRawText, dia = toolDiameter, mach = activeMachine) => {
     if (!text || !text.trim()) {
       notify('error', 'Please upload an .nc file before running optimization.');
@@ -2955,18 +3274,18 @@ export default function App() {
     setIsProcessing(true);
     setOptResult(null);
     setOptError('');
-    setOptProgress(18);
-    setOptStageText('Parsing G-code modal blocks & extracting cutting regions...');
+    setOptProgress(35);
+    setOptStageText('Loading optimization...');
+
+    // Increment usage count in real time when user clicks Run Optimization
+    if (selectedOptimizer?.id) {
+      incrementOptimizerUsageCount(selectedOptimizer.id);
+    }
 
     setTimeout(() => {
-      setOptProgress(56);
-      setOptStageText('Optimizing toolpath sequence & evaluating local linking moves...');
-    }, 240);
-
-    setTimeout(() => {
-      setOptProgress(88);
-      setOptStageText('Verifying machine limits, geometry preservation & 2D backplot...');
-    }, 520);
+      setOptProgress(75);
+      setOptStageText(`Verifying machine (${mach.name})...`);
+    }, 300);
 
     setTimeout(() => {
       try {
@@ -2983,7 +3302,7 @@ export default function App() {
         setIsProcessing(false);
         setOptStageText('');
       }
-    }, 780);
+    }, 680);
   };
 
   const getOptimizerSampleNC = (opt) => {
@@ -3100,7 +3419,7 @@ export default function App() {
   const startEditOptimizer = (opt) => {
     setEditingOptId(opt.id);
     setFormOptName(opt.name);
-    setFormAuthorName(opt.authorName);
+    setFormAuthorName(opt.developerName || opt.authorName || '');
     setFormGeometrySpec(opt.geometrySpec);
     setFormOptCapability(opt.optimizationCapability);
     setFormAnalysisMetricsText((opt.analysisMetrics || []).join(', '));
@@ -3112,8 +3431,8 @@ export default function App() {
 
   const handlePublishSubmit = async (e) => {
     e.preventDefault();
-    if (!currentUser || (currentUser.role !== 'author' && currentUser.role !== 'admin')) {
-      notify('error', 'Only Authors or Admins can publish optimizers.');
+    if (!currentUser || (currentUser.role !== 'developer' && currentUser.role !== 'author' && currentUser.role !== 'admin')) {
+      notify('error', 'Only Developers or Admins can publish optimizers.');
       return;
     }
     if (!formOptName.trim() || !formGeometrySpec.trim() || !formOptCapability.trim()) {
@@ -3131,10 +3450,15 @@ export default function App() {
     const payload = {
       id: editingOptId || `opt-${Date.now()}`,
       name: formOptName.trim(),
+      developerName: formAuthorName.trim() || currentUser.name,
+      developerEmail: existingOpt?.developerEmail || existingOpt?.authorEmail || currentUser.email,
+      developerUid: existingOpt?.developerUid || existingOpt?.authorUid || currentUser.uid,
+      developerPhotoUrl: existingOpt?.developerPhotoUrl || existingOpt?.authorPhotoUrl || currentUser.photoURL || '',
       authorName: formAuthorName.trim() || currentUser.name,
       authorEmail: existingOpt?.authorEmail || currentUser.email,
       authorUid: existingOpt?.authorUid || currentUser.uid,
       authorPhotoUrl: existingOpt?.authorPhotoUrl || currentUser.photoURL || '',
+      usageCount: Number(existingOpt?.usageCount || 0),
       geometrySpec: formGeometrySpec.trim(),
       optimizationCapability: formOptCapability.trim(),
       analysisMetrics:
@@ -3275,6 +3599,10 @@ export default function App() {
         if (!isOwner) return opt;
         return {
           ...opt,
+          developerName: trimmedName,
+          developerEmail: trimmedEmail,
+          developerUid: currentUser.uid,
+          developerPhotoUrl: profilePhotoUrl,
           authorName: trimmedName,
           authorEmail: trimmedEmail,
           authorUid: currentUser.uid,
@@ -3302,6 +3630,10 @@ export default function App() {
             await setDoc(
               doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
               {
+                developerName: trimmedName,
+                developerEmail: trimmedEmail,
+                developerUid: currentUser.uid,
+                developerPhotoUrl: profilePhotoUrl,
                 authorName: trimmedName,
                 authorEmail: trimmedEmail,
                 authorUid: currentUser.uid,
@@ -3358,8 +3690,8 @@ export default function App() {
 
     setActionLockMessage(
       nextStatus === 'inactive'
-        ? 'Suspending account and authored optimizers...'
-        : 'Activating account and authored optimizers...'
+        ? 'Suspending account and developer optimizers...'
+        : 'Activating account and developer optimizers...'
     );
     try {
       setAccounts((prev) => prev.map((acc) => (acc.uid === uid ? updatedAcc : acc)));
@@ -3466,6 +3798,36 @@ export default function App() {
     }
   };
 
+  const handleSaveAboutContent = async (updatedAbout) => {
+    const cleanAbout = { ...DEFAULT_ABOUT_CONTENT, ...updatedAbout };
+    setActionLockMessage('Saving About & Help content...');
+    try {
+      setAboutContent(cleanAbout);
+      try {
+        localStorage.setItem(ABOUT_STORAGE_KEY, JSON.stringify(cleanAbout));
+      } catch (e) {}
+
+      if (db) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main'),
+            { aboutHelpContent: cleanAbout },
+            { merge: true }
+          ),
+          5000,
+          'Save About & Help'
+        ).catch(() => {});
+      }
+      notify('success', 'About & Help content updated.');
+    } finally {
+      setActionLockMessage('');
+    }
+  };
+
+  const handleResetAboutContent = async () => {
+    await handleSaveAboutContent(DEFAULT_ABOUT_CONTENT);
+  };
+
   const filteredOptimizers = useMemo(() => {
     return optimizers.filter((opt) => {
       // Hide suspended optimizers or optimizers whose author account is suspended
@@ -3479,7 +3841,7 @@ export default function App() {
 
       return (
         opt.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        opt.authorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (opt.developerName || opt.authorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         opt.geometrySpec.toLowerCase().includes(searchQuery.toLowerCase()) ||
         opt.optimizationCapability.toLowerCase().includes(searchQuery.toLowerCase())
       );
@@ -3501,7 +3863,8 @@ export default function App() {
   };
 
   const isAuthorOrAdmin =
-    currentUser && (currentUser.role === 'author' || currentUser.role === 'admin');
+    currentUser &&
+    (currentUser.role === 'developer' || currentUser.role === 'author' || currentUser.role === 'admin');
   const isAdmin = currentUser && currentUser.role === 'admin';
 
   return (
@@ -3645,7 +4008,7 @@ export default function App() {
                   )}
                   <span className="hidden sm:inline max-w-[120px] truncate">{currentUser.name}</span>
                   <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">
-                    {currentUser.role}
+                    {currentUser.role === 'author' ? 'developer' : currentUser.role}
                   </span>
                 </button>
                 <button
@@ -3719,7 +4082,7 @@ export default function App() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search optimizer, author, or geometry..."
+                    placeholder="Search optimizer, developer, or geometry..."
                     className="w-full pl-9 pr-3 py-1.5 text-xs border border-[#CBD5E1] rounded-[6px] bg-white focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
@@ -3748,7 +4111,7 @@ export default function App() {
                 <p className="text-xs text-[#64748B] max-w-md mx-auto">
                   {isAuthorOrAdmin
                     ? 'Click "+ Add Optimizer" to publish a toolpath optimizer with your Results Optimizer Sample (.nc) file.'
-                    : 'Sign in with an Author or Administrator account to publish a new toolpath optimizer.'}
+                    : 'Sign in with a Developer or Administrator account to publish a new toolpath optimizer.'}
                 </p>
                 {isAuthorOrAdmin && (
                   <div className="pt-1">
@@ -3769,10 +4132,14 @@ export default function App() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {filteredOptimizers.map((opt) => {
+                  const devName = opt.developerName || opt.authorName || 'Unknown Developer';
+                  const devUid = opt.developerUid || opt.authorUid;
+                  const devEmail = opt.developerEmail || opt.authorEmail;
+                  const usageCount = Number(opt.usageCount || 0);
                   const canEdit =
                     isAdmin ||
-                    (currentUser?.role === 'author' &&
-                      (opt.authorUid === currentUser.uid || opt.authorEmail === currentUser.email));
+                    ((currentUser?.role === 'developer' || currentUser?.role === 'author') &&
+                      (devUid === currentUser.uid || devEmail === currentUser.email));
                   const authorAvatar = resolveAuthorAvatar(opt);
                   const sampleNcForPreview = getOptimizerSampleNC(opt);
 
@@ -3797,20 +4164,27 @@ export default function App() {
                             <h2 className="text-[15px] font-bold text-[#0F172A] leading-snug">
                               {opt.name}
                             </h2>
-                            <div className="flex items-center gap-2 mt-1.5">
-                              {authorAvatar ? (
-                                <img
-                                  src={authorAvatar}
-                                  alt={opt.authorName}
-                                  className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] shrink-0"
-                                />
-                              ) : (
-                                <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0">
-                                  {getInitials(opt.authorName)}
-                                </div>
-                              )}
-                              <span className="text-xs text-[#475569] font-mono">
-                                Author: <span className="text-[#0F172A] font-medium">{opt.authorName}</span>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {authorAvatar ? (
+                                  <img
+                                    src={authorAvatar}
+                                    alt={devName}
+                                    className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    {getInitials(devName)}
+                                  </div>
+                                )}
+                                <span className="text-xs text-[#475569] font-mono truncate">
+                                  Developer: <span className="text-[#0F172A] font-medium">{devName}</span>
+                                </span>
+                              </div>
+
+                              <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] px-2 py-0.5 rounded-[4px] shrink-0">
+                                <Play className="w-3 h-3" />
+                                <span>Used {usageCount.toLocaleString()} {usageCount === 1 ? 'time' : 'times'}</span>
                               </span>
                             </div>
                           </div>
@@ -3962,9 +4336,9 @@ export default function App() {
                 <span className="text-xs sm:text-sm font-bold text-[#0F172A] truncate">
                   {selectedOptimizer?.name || 'NC Code Optimizer'}
                 </span>
-                {selectedOptimizer?.authorName && (
+                {(selectedOptimizer?.developerName || selectedOptimizer?.authorName) && (
                   <span className="text-xs font-mono text-[#64748B]">
-                    ({selectedOptimizer.authorName})
+                    ({selectedOptimizer.developerName || selectedOptimizer.authorName})
                   </span>
                 )}
               </div>
@@ -4163,57 +4537,33 @@ export default function App() {
                 )}
 
                 {isProcessing ? (
-                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-8 sm:p-10 space-y-5">
-                    <div className="flex flex-col items-center text-center space-y-3">
-                      <div className="w-12 h-12 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center">
-                        <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
-                      </div>
-                      <div className="space-y-1">
-                        <h2 className="text-base font-bold text-[#0F172A]">
-                          Running NC Code Optimization...
-                        </h2>
-                        <p className="text-xs font-mono text-[#475569]">
-                          {optStageText || 'Processing toolpath geometry...'}
-                        </p>
-                      </div>
+                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-10 sm:p-14 flex flex-col items-center justify-center text-center space-y-4">
+                    <div className="w-12 h-12 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
                     </div>
 
-                    <div className="max-w-md mx-auto space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-mono text-[#475569]">
-                        <span>File: {ncFileName}</span>
-                        <span className="font-bold text-[#1D4ED8]">{optProgress}%</span>
-                      </div>
-                      <div className="w-full h-2.5 bg-[#E2E8F0] rounded-full overflow-hidden">
+                    <div className="space-y-1.5">
+                      <h2 className="text-base font-bold text-[#0F172A]">
+                        {optStageText || 'Loading optimization...'}
+                      </h2>
+                      <p className="text-xs font-mono text-[#475569]">
+                        Verifying machine: {activeMachine.name}
+                      </p>
+                      <p className="text-xs font-mono text-[#1D4ED8] font-medium">
+                        File: {ncFileName}
+                      </p>
+                    </div>
+
+                    <div className="w-full max-w-sm space-y-1.5 pt-1">
+                      <div className="w-full h-2 bg-[#E2E8F0] rounded-full overflow-hidden">
                         <div
                           className="h-full bg-[#1D4ED8] transition-all duration-300 ease-out rounded-full"
                           style={{ width: `${optProgress}%` }}
                         />
                       </div>
-                    </div>
-
-                    <div className="max-w-md mx-auto bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-2 text-xs">
-                      {[
-                        { threshold: 18, label: '1. Modal G-code parsing & cutting block extraction' },
-                        { threshold: 56, label: '2. Toolpath sequence & linking optimization' },
-                        { threshold: 88, label: '3. Machine limit checks & 2D backplot generation' }
-                      ].map((step, i) => {
-                        const done = optProgress > step.threshold + 15;
-                        const active = !done && optProgress >= step.threshold;
-                        return (
-                          <div key={i} className="flex items-center gap-2.5 font-mono text-[11px]">
-                            {done ? (
-                              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
-                            ) : active ? (
-                              <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] shrink-0" />
-                            ) : (
-                              <span className="w-4 h-4 rounded-full border border-[#CBD5E1] inline-block shrink-0" />
-                            )}
-                            <span className={done ? 'text-[#15803D]' : active ? 'text-[#0F172A] font-semibold' : 'text-[#94A3B8]'}>
-                              {step.label}
-                            </span>
-                          </div>
-                        );
-                      })}
+                      <div className="text-[11px] font-mono text-[#64748B] text-right">
+                        {optProgress}%
+                      </div>
                     </div>
                   </div>
                 ) : !optResult ? (
@@ -4451,14 +4801,14 @@ export default function App() {
 
                   <div>
                     <label className="block font-semibold text-[#334155] mb-1">
-                      Author Name *
+                      Developer Name *
                     </label>
                     <input
                       type="text"
                       required
                       value={formAuthorName}
                       onChange={(e) => setFormAuthorName(e.target.value)}
-                      placeholder="Author full name"
+                      placeholder="Developer full name"
                       className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
                     />
                   </div>
@@ -4744,7 +5094,7 @@ export default function App() {
           <div className="space-y-6">
             <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3">
               <h1 className="text-base font-bold text-[#0F172A]">
-                User &amp; Author Account Management
+                User &amp; Developer Account Management
               </h1>
 
               <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
@@ -4788,7 +5138,7 @@ export default function App() {
                         </td>
                         <td className="py-2.5 px-3 font-mono uppercase">
                           <span className="px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#CBD5E1]">
-                            {acc.role}
+                            {acc.role === 'author' ? 'developer' : acc.role}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 font-mono">
@@ -4847,7 +5197,7 @@ export default function App() {
                     <thead>
                       <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] font-mono text-[#475569]">
                         <th className="py-2.5 px-3">Optimizer Name</th>
-                        <th className="py-2.5 px-3">Author</th>
+                        <th className="py-2.5 px-3">Developer</th>
                         <th className="py-2.5 px-3">Status</th>
                         <th className="py-2.5 px-3 text-right">Action</th>
                       </tr>
@@ -4861,7 +5211,7 @@ export default function App() {
                               {opt.packageFileName}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 text-[#334155]">{opt.authorName}</td>
+                          <td className="py-2.5 px-3 text-[#334155]">{opt.developerName || opt.authorName}</td>
                           <td className="py-2.5 px-3 font-mono">
                             {opt.status === 'suspended' ? (
                               <span className="text-[#B91C1C] font-semibold">SUSPENDED</span>
@@ -4966,6 +5316,28 @@ export default function App() {
                   Apply Website Updates
                 </button>
               </form>
+            </div>
+
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A]">
+                  About &amp; Help Page Content
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Customize the overview, usage steps, safety checklist, and account role descriptions on the About &amp; Help page.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingAbout(true);
+                  setActivePage('about');
+                }}
+                className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit About &amp; Help</span>
+              </button>
             </div>
           </div>
         )}
@@ -5152,6 +5524,12 @@ export default function App() {
           <AboutAndHelpView
             activeMachine={activeMachine}
             onEditMachine={() => setIsMachineModalOpen(true)}
+            aboutContent={aboutContent}
+            isAdmin={isAdmin}
+            isEditing={isEditingAbout}
+            setIsEditing={setIsEditingAbout}
+            onSaveAboutContent={handleSaveAboutContent}
+            onResetAboutContent={handleResetAboutContent}
           />
         )}
       </main>
@@ -5271,14 +5649,14 @@ export default function App() {
                     <button
                       type="button"
                       disabled={authBusy}
-                      onClick={() => setAuthRoleChoice('author')}
+                      onClick={() => setAuthRoleChoice('developer')}
                       className={`p-3 rounded-[6px] border text-left transition-colors disabled:opacity-50 ${
-                        authRoleChoice === 'author'
+                        authRoleChoice === 'developer' || authRoleChoice === 'author'
                           ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
                           : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
                       }`}
                     >
-                      <div className="font-bold text-xs">Author</div>
+                      <div className="font-bold text-xs">Developer</div>
                       <div className="text-[11px] text-[#64748B] mt-0.5">
                         Publish, edit, and manage optimizers
                       </div>
@@ -5450,14 +5828,14 @@ export default function App() {
                         <button
                           type="button"
                           disabled={authBusy}
-                          onClick={() => setAuthRoleChoice('author')}
+                          onClick={() => setAuthRoleChoice('developer')}
                           className={`p-2.5 rounded-[6px] border text-left transition-colors disabled:opacity-50 ${
-                            authRoleChoice === 'author'
+                            authRoleChoice === 'developer' || authRoleChoice === 'author'
                               ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#0F172A]'
                               : 'bg-white border-[#CBD5E1] text-[#475569] hover:bg-[#F8FAFC]'
                           }`}
                         >
-                          <div className="font-bold">Author</div>
+                          <div className="font-bold">Developer</div>
                           <div className="text-[10.5px] text-[#64748B]">Publish optimizers</div>
                         </button>
                       </div>
