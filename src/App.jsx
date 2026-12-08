@@ -57,7 +57,11 @@ import {
   Camera,
   HelpCircle,
   FileCode2,
-  RefreshCw
+  RefreshCw,
+  Clock,
+  XCircle,
+  FileArchive,
+  Inbox
 } from 'lucide-react';
 
 // ============================================================================
@@ -2580,7 +2584,7 @@ export default function App() {
   const [progressPct, setProgressPct] = useState(100);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  // Author Publish / Edit Form State (No presets, 1 placeholder example each)
+  // Developer Upload / Edit Form State
   const [editingOptId, setEditingOptId] = useState(null);
   const [formOptName, setFormOptName] = useState('');
   const [formAuthorName, setFormAuthorName] = useState('');
@@ -2588,8 +2592,14 @@ export default function App() {
   const [formOptCapability, setFormOptCapability] = useState('');
   const [formAnalysisMetricsText, setFormAnalysisMetricsText] = useState('');
   const [formPackageFile, setFormPackageFile] = useState('');
+  const [formPackageDataUrl, setFormPackageDataUrl] = useState('');
   const [formSampleFileName, setFormSampleFileName] = useState('');
   const [formSampleContent, setFormSampleContent] = useState('');
+
+  // Admin Upload Request Review State
+  const [requestFilter, setRequestFilter] = useState('pending'); // 'pending' | 'rejected' | 'all'
+  const [rejectingOptId, setRejectingOptId] = useState(null);
+  const [rejectionReasonDraft, setRejectionReasonDraft] = useState('');
 
   // Edit Profile State
   const [profileName, setProfileName] = useState('');
@@ -3402,7 +3412,7 @@ export default function App() {
   };
 
   // ==========================================================================
-  // AUTHOR PUBLISH / EDIT / DELETE HANDLERS
+  // DEVELOPER UPLOAD / EDIT / DELETE & ADMIN APPROVAL HANDLERS
   // ==========================================================================
   const resetAuthorForm = () => {
     setEditingOptId(null);
@@ -3412,6 +3422,7 @@ export default function App() {
     setFormOptCapability('');
     setFormAnalysisMetricsText('');
     setFormPackageFile('');
+    setFormPackageDataUrl('');
     setFormSampleFileName('');
     setFormSampleContent('');
   };
@@ -3424,15 +3435,30 @@ export default function App() {
     setFormOptCapability(opt.optimizationCapability);
     setFormAnalysisMetricsText((opt.analysisMetrics || []).join(', '));
     setFormPackageFile(opt.packageFileName || '');
+    setFormPackageDataUrl(opt.packageFileDataUrl || '');
     setFormSampleFileName(opt.sampleFileName || '');
     setFormSampleContent(opt.customSampleContent || '');
     setActivePage('publish');
   };
 
+  const handleDownloadPackageZip = (opt) => {
+    if (opt.packageFileDataUrl) {
+      const a = document.createElement('a');
+      a.href = opt.packageFileDataUrl;
+      a.download = opt.packageFileName || 'optimizer_package.zip';
+      a.click();
+      return;
+    }
+    notify(
+      'info',
+      `Package file "${opt.packageFileName || 'optimizer.zip'}" has no binary payload stored (exceeded browser storage limit or uploaded prior to archive capture).`
+    );
+  };
+
   const handlePublishSubmit = async (e) => {
     e.preventDefault();
     if (!currentUser || (currentUser.role !== 'developer' && currentUser.role !== 'author' && currentUser.role !== 'admin')) {
-      notify('error', 'Only Developers or Admins can publish optimizers.');
+      notify('error', 'Only Developers or Admins can upload optimizers.');
       return;
     }
     if (!formOptName.trim() || !formGeometrySpec.trim() || !formOptCapability.trim()) {
@@ -3446,6 +3472,10 @@ export default function App() {
       .filter(Boolean);
 
     const existingOpt = editingOptId ? optimizers.find((o) => o.id === editingOptId) : null;
+    // Developer uploads or resubmissions always go to 'pending' for Admin approval
+    const nextStatus = currentUser.role === 'admin'
+      ? (existingOpt?.status === 'active' ? 'active' : 'active')
+      : 'pending';
 
     const payload = {
       id: editingOptId || `opt-${Date.now()}`,
@@ -3468,18 +3498,23 @@ export default function App() {
       sampleFileName: formSampleFileName || 'Results_Optimizer_Sample.nc',
       customSampleContent: formSampleContent || '',
       packageFileName: formPackageFile || 'Custom_NC_Optimizer_Package.zip',
-      status: existingOpt?.status || 'active',
+      packageFileDataUrl: formPackageDataUrl || '',
+      status: nextStatus,
+      rejectionReason: '',
+      submittedAt: new Date().toLocaleString('en-US'),
       createdAt: existingOpt?.createdAt || new Date().toISOString().slice(0, 10)
     };
 
-    setActionLockMessage(editingOptId ? 'Updating optimizer...' : 'Publishing optimizer...');
+    setActionLockMessage(
+      nextStatus === 'pending'
+        ? 'Submitting optimizer upload request...'
+        : 'Uploading optimizer...'
+    );
     try {
       if (editingOptId) {
         setOptimizers((prev) => prev.map((item) => (item.id === editingOptId ? payload : item)));
-        notify('success', `Updated "${payload.name}".`);
       } else {
         setOptimizers((prev) => [payload, ...prev]);
-        notify('success', `Published "${payload.name}" to the Home catalog.`);
       }
 
       if (db && firebaseUser) {
@@ -3494,9 +3529,86 @@ export default function App() {
       }
 
       resetAuthorForm();
-      setActivePage('home');
+      if (nextStatus === 'pending') {
+        notify(
+          'success',
+          `Optimizer "${payload.name}" uploaded and is now waiting for Admin approval.`
+        );
+      } else {
+        notify('success', `Published "${payload.name}" to the Home catalog.`);
+        setActivePage('home');
+      }
     } catch (err) {
-      notify('error', `Failed to save optimizer to database: ${err?.message || 'Permission denied'}`);
+      notify('error', `Failed to upload optimizer: ${err?.message || 'Permission denied'}`);
+    } finally {
+      setActionLockMessage('');
+    }
+  };
+
+  const handleApproveUploadRequest = async (opt) => {
+    setActionLockMessage(`Approving "${opt.name}"...`);
+    try {
+      const updated = {
+        ...opt,
+        status: 'active',
+        rejectionReason: '',
+        reviewedAt: new Date().toLocaleString('en-US')
+      };
+      setOptimizers((prev) => prev.map((item) => (item.id === opt.id ? updated : item)));
+      if (rejectingOptId === opt.id) {
+        setRejectingOptId(null);
+        setRejectionReasonDraft('');
+      }
+      if (db) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
+            { status: 'active', rejectionReason: '', reviewedAt: updated.reviewedAt },
+            { merge: true }
+          ),
+          5000,
+          'Approve optimizer'
+        );
+      }
+      notify('success', `Approved and published "${opt.name}" to the Home catalog.`);
+    } catch (err) {
+      notify('error', `Failed to approve request: ${err?.message || 'Permission denied'}`);
+    } finally {
+      setActionLockMessage('');
+    }
+  };
+
+  const handleRejectUploadRequest = async (opt) => {
+    const reason = rejectionReasonDraft.trim();
+    if (!reason) {
+      notify('error', 'Please enter a rejection reason so the Developer knows what to revise.');
+      return;
+    }
+    setActionLockMessage(`Rejecting "${opt.name}"...`);
+    try {
+      const updated = {
+        ...opt,
+        status: 'rejected',
+        rejectionReason: reason,
+        reviewedAt: new Date().toLocaleString('en-US')
+      };
+      setOptimizers((prev) => prev.map((item) => (item.id === opt.id ? updated : item)));
+      setRejectingOptId(null);
+      setRejectionReasonDraft('');
+      if (db) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', opt.id),
+            { status: 'rejected', rejectionReason: reason, reviewedAt: updated.reviewedAt },
+            { merge: true }
+          ),
+          5000,
+          'Reject optimizer'
+        );
+      }
+      notify('info', `Rejected "${opt.name}" with feedback sent to the Developer.`);
+    } catch (err) {
+      notify('error', `Failed to reject request: ${err?.message || 'Permission denied'}`);
     } finally {
       setActionLockMessage('');
     }
@@ -3828,10 +3940,16 @@ export default function App() {
     await handleSaveAboutContent(DEFAULT_ABOUT_CONTENT);
   };
 
+  const pendingUploadRequests = useMemo(
+    () => optimizers.filter((opt) => opt.status === 'pending'),
+    [optimizers]
+  );
+
   const filteredOptimizers = useMemo(() => {
     return optimizers.filter((opt) => {
-      // Hide suspended optimizers or optimizers whose author account is suspended
-      if (opt.status === 'suspended') return false;
+      // Only published ('active') optimizers are visible on Home (hide pending, rejected, suspended)
+      const effectiveStatus = opt.status || 'active';
+      if (effectiveStatus !== 'active') return false;
       const authorAcc = displayedAccounts.find(
         (a) =>
           (opt.authorUid && a.uid === opt.authorUid) ||
@@ -3935,18 +4053,38 @@ export default function App() {
             )}
 
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setActivePage('admin')}
-                className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                  activePage === 'admin'
-                    ? 'bg-[#0F172A] text-white'
-                    : 'text-[#0F172A] border border-[#CBD5E1] hover:bg-[#F1F5F9]'
-                }`}
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>Admin</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('requests')}
+                  className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                    activePage === 'requests'
+                      ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                      : 'text-[#334155] hover:bg-[#F1F5F9]'
+                  }`}
+                >
+                  <Inbox className="w-3.5 h-3.5" />
+                  <span>Upload Request</span>
+                  {pendingUploadRequests.length > 0 && (
+                    <span className="px-1.5 py-0.2 bg-[#D97706] text-white text-[10px] font-mono font-bold rounded-full">
+                      {pendingUploadRequests.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActivePage('admin')}
+                  className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                    activePage === 'admin'
+                      ? 'bg-[#0F172A] text-white'
+                      : 'text-[#0F172A] border border-[#CBD5E1] hover:bg-[#F1F5F9]'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Admin</span>
+                </button>
+              </>
             )}
 
             {/* Rightmost Tab for Every Role: About & Help */}
@@ -4182,8 +4320,8 @@ export default function App() {
                                 </span>
                               </div>
 
-                              <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] px-2 py-0.5 rounded-[4px] shrink-0">
-                                <Play className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium bg-[#F1F5F9] border border-[#CBD5E1] text-[#475569] px-2 py-0.5 rounded-[4px] shrink-0">
+                                <Play className="w-3 h-3 text-[#64748B]" />
                                 <span>Used {usageCount.toLocaleString()} {usageCount === 1 ? 'time' : 'times'}</span>
                               </span>
                             </div>
@@ -4763,15 +4901,22 @@ export default function App() {
         )}
 
         {/* -------------------------------------------------------------------
-            VIEW 3: ADD / EDIT OPTIMIZER (NO PRESETS, 1 EXAMPLE ONLY, NO LOGO UPLOAD)
+            VIEW 3: UPLOAD / EDIT OPTIMIZER (REQUIRES ADMIN APPROVAL FOR DEVELOPERS)
         ------------------------------------------------------------------- */}
         {activePage === 'publish' && isAuthorOrAdmin && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-7 bg-white border border-[#D8DEE6] rounded-[6px] p-5">
               <div className="border-b border-[#E2E8F0] pb-3 mb-4 flex items-center justify-between">
-                <h1 className="text-base font-bold text-[#0F172A]">
-                  {editingOptId ? 'Edit Published Optimizer' : 'Add Toolpath Optimizer'}
-                </h1>
+                <div>
+                  <h1 className="text-base font-bold text-[#0F172A]">
+                    {editingOptId ? 'Edit & Resubmit Optimizer' : 'Upload Toolpath Optimizer'}
+                  </h1>
+                  {!isAdmin && (
+                    <p className="text-[11px] text-[#64748B] mt-0.5">
+                      Uploaded optimizers are reviewed by an Admin before being published to the Home catalog.
+                    </p>
+                  )}
+                </div>
                 {editingOptId && (
                   <button
                     type="button"
@@ -4782,6 +4927,27 @@ export default function App() {
                   </button>
                 )}
               </div>
+
+              {editingOptId && (() => {
+                const currentEditingOpt = optimizers.find((o) => o.id === editingOptId);
+                if (currentEditingOpt?.status === 'rejected' && currentEditingOpt?.rejectionReason) {
+                  return (
+                    <div className="mb-4 bg-[#FEF2F2] border border-[#FECACA] rounded-[6px] p-3 text-xs text-[#991B1B] space-y-1">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <XCircle className="w-4 h-4 shrink-0" />
+                        <span>Upload Request Rejected by Admin</span>
+                      </div>
+                      <p className="leading-relaxed">
+                        <strong>Rejection Reason:</strong> {currentEditingOpt.rejectionReason}
+                      </p>
+                      <p className="text-[11px] text-[#B91C1C]">
+                        Update the fields or files below and click <strong>Upload Optimizer</strong> to resubmit for approval.
+                      </p>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
 
               <form onSubmit={handlePublishSubmit} className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -4860,14 +5026,30 @@ export default function App() {
                     <div className="font-semibold text-[#0F172A] mb-1">
                       Optimizer Package (.zip)
                     </div>
-                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1">
+                    <p className="text-[11px] text-[#64748B]">
+                      Admin can download and inspect this .zip file before approving.
+                    </p>
+                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1.5">
                       Select .zip
                       <input
                         type="file"
                         accept=".zip"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
-                          if (f) setFormPackageFile(f.name);
+                          if (!f) return;
+                          setFormPackageFile(f.name);
+                          if (f.size <= 700 * 1024) {
+                            const r = new FileReader();
+                            r.onload = (ev) =>
+                              setFormPackageDataUrl(String(ev.target?.result || ''));
+                            r.readAsDataURL(f);
+                          } else {
+                            setFormPackageDataUrl('');
+                            notify(
+                              'info',
+                              `Selected "${f.name}" (${(f.size / 1024).toFixed(0)} KB). Files above 700 KB store filename only.`
+                            );
+                          }
                         }}
                         className="hidden"
                       />
@@ -4924,16 +5106,17 @@ export default function App() {
                 <div className="pt-2 flex justify-end">
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px]"
+                    className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center gap-1.5"
                   >
-                    {editingOptId ? 'Save Changes' : 'Publish Optimizer'}
+                    <Upload className="w-4 h-4" />
+                    <span>Upload Optimizer</span>
                   </button>
                 </div>
               </form>
             </div>
 
             <div className="lg:col-span-5 bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-3 h-fit">
-              <h2 className="text-sm font-bold text-[#0F172A]">Your Published Optimizers</h2>
+              <h2 className="text-sm font-bold text-[#0F172A]">Your Uploaded Optimizers</h2>
               <div className="space-y-2.5">
                 {optimizers
                   .filter(
@@ -4945,39 +5128,62 @@ export default function App() {
                   .map((opt) => (
                     <div
                       key={opt.id}
-                      className="border border-[#E2E8F0] rounded-[6px] p-3 flex items-start justify-between gap-3 bg-[#F8FAFC]"
+                      className="border border-[#E2E8F0] rounded-[6px] p-3 space-y-2 bg-[#F8FAFC]"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-xs text-[#0F172A] truncate">
-                            {opt.name}
-                          </span>
-                          {opt.status === 'suspended' && (
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded">
-                              SUSPENDED
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-xs text-[#0F172A] truncate">
+                              {opt.name}
                             </span>
-                          )}
+                            {opt.status === 'pending' && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] rounded">
+                                PENDING APPROVAL
+                              </span>
+                            )}
+                            {opt.status === 'rejected' && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded">
+                                REJECTED
+                              </span>
+                            )}
+                            {opt.status === 'suspended' && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded">
+                                SUSPENDED
+                              </span>
+                            )}
+                            {(opt.status === 'active' || !opt.status) && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded">
+                                PUBLISHED
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#64748B] mt-0.5">
+                            {opt.packageFileName} &bull; {opt.createdAt}
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono text-[#64748B] mt-0.5">
-                          {opt.packageFileName} &bull; {opt.createdAt}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditOptimizer(opt)}
+                            className="px-2.5 py-1 bg-white border border-[#CBD5E1] rounded text-xs text-[#334155] hover:bg-[#F1F5F9]"
+                          >
+                            {opt.status === 'rejected' ? 'Edit & Resubmit' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOptimizer(opt.id)}
+                            className="px-2.5 py-1 bg-white border border-[#FECACA] rounded text-xs text-[#B91C1C] hover:bg-[#FEF2F2]"
+                          >
+                            Delete
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => startEditOptimizer(opt)}
-                          className="px-2.5 py-1 bg-white border border-[#CBD5E1] rounded text-xs text-[#334155] hover:bg-[#F1F5F9]"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteOptimizer(opt.id)}
-                          className="px-2.5 py-1 bg-white border border-[#FECACA] rounded text-xs text-[#B91C1C] hover:bg-[#FEF2F2]"
-                        >
-                          Delete
-                        </button>
-                      </div>
+
+                      {opt.status === 'rejected' && opt.rejectionReason && (
+                        <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-[4px] p-2 text-[11px] text-[#991B1B]">
+                          <strong>Rejection Reason:</strong> {opt.rejectionReason}
+                        </div>
+                      )}
                     </div>
                   ))}
               </div>
@@ -5215,6 +5421,10 @@ export default function App() {
                           <td className="py-2.5 px-3 font-mono">
                             {opt.status === 'suspended' ? (
                               <span className="text-[#B91C1C] font-semibold">SUSPENDED</span>
+                            ) : opt.status === 'pending' ? (
+                              <span className="text-[#B45309] font-semibold">PENDING</span>
+                            ) : opt.status === 'rejected' ? (
+                              <span className="text-[#DC2626] font-semibold">REJECTED</span>
                             ) : (
                               <span className="text-[#15803D] font-semibold">ACTIVE</span>
                             )}
@@ -5339,6 +5549,262 @@ export default function App() {
                 <span>Edit About &amp; Help</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* -------------------------------------------------------------------
+            VIEW 5B: ADMIN UPLOAD REQUEST REVIEW PAGE
+        ------------------------------------------------------------------- */}
+        {activePage === 'requests' && isAdmin && (
+          <div className="space-y-5">
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-base font-bold text-[#0F172A]">
+                  Optimizer Upload Requests
+                </h1>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Review uploaded optimizer metadata, inspect the 2D sample toolpath, download .zip and .nc files, and accept or reject submissions.
+                </p>
+              </div>
+
+              <div className="inline-flex border border-[#CBD5E1] rounded-[6px] overflow-hidden text-xs shrink-0">
+                {[
+                  {
+                    id: 'pending',
+                    label: `Pending (${optimizers.filter((o) => o.status === 'pending').length})`
+                  },
+                  {
+                    id: 'rejected',
+                    label: `Rejected (${optimizers.filter((o) => o.status === 'rejected').length})`
+                  },
+                  {
+                    id: 'all',
+                    label: `All (${optimizers.length})`
+                  }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setRequestFilter(tab.id)}
+                    className={`px-3 py-1.5 font-medium ${
+                      requestFilter === tab.id
+                        ? 'bg-[#0F172A] text-white'
+                        : 'bg-white text-[#334155] hover:bg-[#F8FAFC]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(() => {
+              const displayedRequests = optimizers.filter((opt) => {
+                if (requestFilter === 'pending') return opt.status === 'pending';
+                if (requestFilter === 'rejected') return opt.status === 'rejected';
+                return true;
+              });
+
+              if (displayedRequests.length === 0) {
+                return (
+                  <div className="bg-white border border-dashed border-[#CBD5E1] rounded-[6px] p-10 text-center space-y-2">
+                    <Clock className="w-7 h-7 text-[#94A3B8] mx-auto" />
+                    <div className="text-sm font-semibold text-[#0F172A]">
+                      No {requestFilter === 'all' ? '' : requestFilter} optimizer upload requests
+                    </div>
+                    <p className="text-xs text-[#64748B]">
+                      New optimizer uploads submitted by Developers will appear here for review.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-4">
+                  {displayedRequests.map((opt) => {
+                    const devName = opt.developerName || opt.authorName || 'Unknown Developer';
+                    const devEmail = opt.developerEmail || opt.authorEmail || '-';
+                    const isRejectFormOpen = rejectingOptId === opt.id;
+                    const sampleNcForPreview = getOptimizerSampleNC(opt);
+
+                    return (
+                      <div
+                        key={opt.id}
+                        className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="text-[15px] font-bold text-[#0F172A]">
+                                {opt.name}
+                              </h2>
+                              {opt.status === 'pending' && (
+                                <span className="text-[10.5px] font-mono font-semibold px-2 py-0.5 bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] rounded">
+                                  PENDING APPROVAL
+                                </span>
+                              )}
+                              {opt.status === 'rejected' && (
+                                <span className="text-[10.5px] font-mono font-semibold px-2 py-0.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded">
+                                  REJECTED
+                                </span>
+                              )}
+                              {(opt.status === 'active' || !opt.status) && (
+                                <span className="text-[10.5px] font-mono font-semibold px-2 py-0.5 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded">
+                                  PUBLISHED
+                                </span>
+                              )}
+                              {opt.status === 'suspended' && (
+                                <span className="text-[10.5px] font-mono font-semibold px-2 py-0.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded">
+                                  SUSPENDED
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="text-xs font-mono text-[#475569]">
+                              Developer: <strong className="text-[#0F172A]">{devName}</strong> ({devEmail}) &bull; Submitted: {opt.submittedAt || opt.createdAt}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadPackageZip(opt)}
+                              className="px-3 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                            >
+                              <FileArchive className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                              <span>Download {opt.packageFileName || 'Package (.zip)'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const content = getOptimizerSampleNC(opt);
+                                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = opt.sampleFileName || 'Results_Optimizer_Sample.nc';
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="px-3 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                            >
+                              <Download className="w-3.5 h-3.5 text-[#15803D]" />
+                              <span>Download {opt.sampleFileName || 'Sample (.nc)'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+                          <div className="lg:col-span-7 space-y-2.5">
+                            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                              <span className="font-semibold text-[#334155] block mb-0.5">
+                                Target Geometry Specification
+                              </span>
+                              <span className="text-[#475569]">{opt.geometrySpec}</span>
+                            </div>
+
+                            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                              <span className="font-semibold text-[#334155] block mb-0.5">
+                                Optimization Capability
+                              </span>
+                              <span className="text-[#475569] leading-relaxed">
+                                {opt.optimizationCapability}
+                              </span>
+                            </div>
+
+                            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
+                              <span className="font-semibold text-[#334155] block mb-0.5">
+                                Workspace Analysis Table Template Rows
+                              </span>
+                              <span className="font-mono text-[11px] text-[#334155]">
+                                {(opt.analysisMetrics || []).join(', ')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="lg:col-span-5">
+                            <div className="border border-[#D8DEE6] rounded-[6px] overflow-hidden h-full flex flex-col">
+                              <div className="bg-[#F8FAFC] px-3 py-1.5 border-b border-[#E2E8F0] text-[11px] font-mono text-[#475569]">
+                                Sample Toolpath Preview ({opt.sampleFileName || 'Results_Optimizer_Sample.nc'})
+                              </div>
+                              <div className="h-44 flex-1">
+                                <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {opt.status === 'rejected' && opt.rejectionReason && (
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-[6px] p-3 text-xs text-[#991B1B]">
+                            <strong>Previous Rejection Reason:</strong> {opt.rejectionReason}
+                          </div>
+                        )}
+
+                        {isRejectFormOpen ? (
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-[6px] p-3.5 space-y-2.5 text-xs">
+                            <label className="block font-semibold text-[#991B1B]">
+                              Rejection Reason (visible to Developer) *
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={rejectionReasonDraft}
+                              onChange={(e) => setRejectionReasonDraft(e.target.value)}
+                              placeholder="Explain why this upload request is rejected and what the Developer should fix..."
+                              className="w-full px-3 py-2 border border-[#FCA5A5] rounded-[6px] bg-white text-[#0F172A]"
+                            />
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectingOptId(null);
+                                  setRejectionReasonDraft('');
+                                }}
+                                className="px-3 py-1.5 bg-white border border-[#CBD5E1] rounded-[6px] text-[#334155] font-medium"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRejectUploadRequest(opt)}
+                                className="px-3 py-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-[6px] font-medium"
+                              >
+                                Confirm Reject
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="pt-2 border-t border-[#E2E8F0] flex flex-wrap items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectingOptId(opt.id);
+                                setRejectionReasonDraft(opt.rejectionReason || '');
+                              }}
+                              className="px-3.5 py-1.5 bg-white border border-[#FECACA] hover:bg-[#FEF2F2] text-[#B91C1C] text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+
+                            {opt.status !== 'active' && (
+                              <button
+                                type="button"
+                                onClick={() => handleApproveUploadRequest(opt)}
+                                className="px-4 py-1.5 bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Accept &amp; Publish</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         )}
 
