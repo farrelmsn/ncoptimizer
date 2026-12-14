@@ -87,7 +87,7 @@ const SOCIAL_PLATFORM_OPTIONS = [
   { value: 'linkedin', label: 'LinkedIn' },
   { value: 'youtube', label: 'YouTube' },
   { value: 'google_scholar', label: 'Google Scholar' },
-  { value: 'other', label: 'Lainnya (Isi Sendiri)' }
+  { value: 'other', label: 'Other (Custom)' }
 ];
 
 function normalizeSocialLinks(rawLinks) {
@@ -138,7 +138,19 @@ function formatSocialLabel(item) {
   if (item.platform === 'linkedin') return 'LinkedIn';
   if (item.platform === 'youtube') return 'YouTube';
   if (item.platform === 'google_scholar') return 'Google Scholar';
-  return (item.customPlatform || '').trim() || 'Sosial Media';
+  return (item.customPlatform || '').trim() || 'Social Media';
+}
+
+const WEBDEV_SOCIALS_STORAGE_KEY = 'nc_code_optimizer_webdev_socials_v1';
+
+function loadSavedWebDevSocials() {
+  try {
+    const raw = localStorage.getItem(WEBDEV_SOCIALS_STORAGE_KEY);
+    if (raw) {
+      return normalizeSocialLinks(JSON.parse(raw));
+    }
+  } catch (e) {}
+  return [];
 }
 
 function sanitizeHref(rawUrl = '') {
@@ -2604,12 +2616,13 @@ function AboutAndHelpView({
 export default function App() {
   // Navigation & Site Configuration ('home' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile' | 'about')
   const [activePage, setActivePage] = useState('home');
-  const [siteConfig, setSiteConfig] = useState({
+  const [siteConfig, setSiteConfig] = useState(() => ({
     siteTitle: 'NC Code Optimizer',
     siteLogoUrl: '/nc-logo.png',
     defaultToolDiameter: 3.0,
-    maxUploadMb: 25
-  });
+    maxUploadMb: 25,
+    webDeveloperSocialLinks: loadSavedWebDevSocials()
+  }));
 
   const [activeMachine, setActiveMachine] = useState(() => loadSavedMachine());
   const [isMachineModalOpen, setIsMachineModalOpen] = useState(false);
@@ -2638,6 +2651,7 @@ export default function App() {
   const [optimizers, setOptimizers] = useState([]);
   const [selectedOptimizer, setSelectedOptimizer] = useState(null);
   const [selectedDeveloperInfo, setSelectedDeveloperInfo] = useState(null);
+  const [showWebDeveloperModal, setShowWebDeveloperModal] = useState(false);
   const [savedRuns, setSavedRuns] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -2690,6 +2704,9 @@ export default function App() {
 
   // Admin Settings Draft
   const [adminTitleDraft, setAdminTitleDraft] = useState(siteConfig.siteTitle);
+  const [webDevSocialLinksDraft, setWebDevSocialLinksDraft] = useState(() =>
+    loadSavedWebDevSocials()
+  );
   const [adminJsonDraft, setAdminJsonDraft] = useState(
     JSON.stringify(
       {
@@ -2987,6 +3004,16 @@ export default function App() {
             siteLogoUrl: data.siteLogoUrl || prev.siteLogoUrl || '/nc-logo.png'
           }));
           if (data.siteTitle) setAdminTitleDraft(data.siteTitle);
+          if (Array.isArray(data.webDeveloperSocialLinks)) {
+            const normalizedWebDev = normalizeSocialLinks(data.webDeveloperSocialLinks);
+            setWebDevSocialLinksDraft(normalizedWebDev);
+            try {
+              localStorage.setItem(
+                WEBDEV_SOCIALS_STORAGE_KEY,
+                JSON.stringify(normalizedWebDev)
+              );
+            } catch (e) {}
+          }
           if (data.aboutHelpContent && typeof data.aboutHelpContent === 'object') {
             const mergedAbout = { ...DEFAULT_ABOUT_CONTENT, ...data.aboutHelpContent };
             setAboutContent(mergedAbout);
@@ -4043,6 +4070,37 @@ export default function App() {
         ).catch(() => {});
       }
       notify('success', 'Website branding and configuration updated.');
+    } finally {
+      setActionLockMessage('');
+    }
+  };
+
+  const handleSaveWebDevSocials = async (e) => {
+    e.preventDefault();
+    const cleaned = getCleanSocialLinks(webDevSocialLinksDraft);
+    setActionLockMessage('Saving web developer social media...');
+    try {
+      setWebDevSocialLinksDraft(cleaned);
+      setSiteConfig((prev) => ({
+        ...prev,
+        webDeveloperSocialLinks: cleaned
+      }));
+      try {
+        localStorage.setItem(WEBDEV_SOCIALS_STORAGE_KEY, JSON.stringify(cleaned));
+      } catch (err) {}
+
+      if (db) {
+        await withTimeout(
+          setDoc(
+            doc(db, 'artifacts', appId, 'public', 'data', 'platform_settings', 'main'),
+            { webDeveloperSocialLinks: cleaned },
+            { merge: true }
+          ),
+          5000,
+          'Save web developer social media'
+        ).catch(() => {});
+      }
+      notify('success', 'Web developer social media links updated.');
     } finally {
       setActionLockMessage('');
     }
@@ -5701,6 +5759,148 @@ export default function App() {
               </form>
             </div>
 
+            <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-[#0F172A]">
+                    Web Developer Social Media (Farrel Maisoon Maulana)
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    Configure social media links shown when visitors click &ldquo;Farrel Maisoon Maulana&rdquo; in the footer.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWebDevSocialLinksDraft((prev) => [
+                      ...prev,
+                      {
+                        id: `webdev-soc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        platform: 'instagram',
+                        customPlatform: '',
+                        url: ''
+                      }
+                    ])
+                  }
+                  className="px-3 py-1.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE] text-xs font-semibold rounded-[6px] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Link</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveWebDevSocials} className="space-y-3 text-xs">
+                {webDevSocialLinksDraft.length === 0 ? (
+                  <div className="border border-dashed border-[#CBD5E1] rounded-[6px] p-4 text-center text-xs text-[#64748B] bg-[#F8FAFC]">
+                    No web developer social media links added yet. Click &ldquo;+ Add Link&rdquo; to add Instagram, LinkedIn, YouTube, Google Scholar, or a custom platform.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {webDevSocialLinksDraft.map((item, idx) => (
+                      <div
+                        key={item.id || idx}
+                        className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-semibold text-[#334155]">
+                            Platform #{idx + 1}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWebDevSocialLinksDraft((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="px-2 py-0.5 text-[11px] text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] rounded inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+
+                        <select
+                          value={item.platform || 'instagram'}
+                          onChange={(e) => {
+                            const nextPlatform = e.target.value;
+                            setWebDevSocialLinksDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      platform: nextPlatform,
+                                      customPlatform:
+                                        nextPlatform === 'other' ? row.customPlatform || '' : ''
+                                    }
+                                  : row
+                              )
+                            );
+                          }}
+                          className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+                        >
+                          {SOCIAL_PLATFORM_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        {item.platform === 'other' && (
+                          <input
+                            type="text"
+                            value={item.customPlatform || ''}
+                            onChange={(e) =>
+                              setWebDevSocialLinksDraft((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, customPlatform: e.target.value } : row
+                                )
+                              )
+                            }
+                            placeholder="Enter platform name (e.g., GitHub, ORCID, Portfolio)"
+                            className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+                          />
+                        )}
+
+                        <input
+                          type="text"
+                          value={item.url || ''}
+                          onChange={(e) =>
+                            setWebDevSocialLinksDraft((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, url: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder={
+                            item.platform === 'instagram'
+                              ? 'https://instagram.com/username'
+                              : item.platform === 'linkedin'
+                              ? 'https://linkedin.com/in/username'
+                              : item.platform === 'youtube'
+                              ? 'https://youtube.com/@channel'
+                              : item.platform === 'google_scholar'
+                              ? 'https://scholar.google.com/citations?user=...'
+                              : 'https://your-link.com'
+                          }
+                          className="w-full px-3 py-2 font-mono text-[11.5px] border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Web Developer Social Media</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
             <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-[#0F172A]">
@@ -6374,7 +6574,7 @@ export default function App() {
                 selectedDeveloperInfo.socialLinks.length > 0 && (
                   <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-2">
                     <div className="font-semibold text-[#334155]">Social Media</div>
-                    <div className="space-y-1.5">
+                    <div className="flex flex-wrap gap-2">
                       {selectedDeveloperInfo.socialLinks.map((soc) => {
                         const href = sanitizeHref(soc.url);
                         return (
@@ -6383,16 +6583,9 @@ export default function App() {
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center justify-between gap-2 px-3 py-2 bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#93C5FD] rounded-[6px] transition-colors group"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#1D4ED8] rounded-[6px] text-xs font-semibold text-[#0F172A] hover:text-[#1D4ED8] transition-colors group"
                           >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[#0F172A] group-hover:text-[#1D4ED8]">
-                                {formatSocialLabel(soc)}
-                              </div>
-                              <div className="text-[11px] font-mono text-[#1D4ED8] truncate underline">
-                                {soc.url}
-                              </div>
-                            </div>
+                            <span>{formatSocialLabel(soc)}</span>
                             <ExternalLink className="w-3.5 h-3.5 text-[#64748B] group-hover:text-[#1D4ED8] shrink-0" />
                           </a>
                         );
@@ -6407,6 +6600,96 @@ export default function App() {
                 type="button"
                 onClick={() => setSelectedDeveloperInfo(null)}
                 className="px-4 py-2 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          WEB DEVELOPER MODAL (OPENED WHEN CLICKING FARREL MAISOON MAULANA)
+      ===================================================================== */}
+      {showWebDeveloperModal && (
+        <div
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          onClick={() => setShowWebDeveloperModal(false)}
+        >
+          <div
+            className="bg-white border border-[#D8DEE6] rounded-[6px] max-w-sm w-full p-5 space-y-4 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A]">Web Developer</h2>
+                <p className="text-xs font-medium text-[#475569] mt-0.5">
+                  Farrel Maisoon Maulana
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWebDeveloperModal(false)}
+                className="p-1 text-[#64748B] hover:text-[#0F172A] rounded"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const webDevLinks = getCleanSocialLinks(
+                siteConfig.webDeveloperSocialLinks || webDevSocialLinksDraft
+              );
+              return (
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-2 text-xs">
+                  <div className="font-semibold text-[#334155]">Social Media</div>
+                  {webDevLinks.length === 0 ? (
+                    <p className="text-[#64748B] text-[11.5px]">
+                      No social media links configured yet.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {webDevLinks.map((soc) => {
+                        const href = sanitizeHref(soc.url);
+                        return (
+                          <a
+                            key={soc.id}
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#1D4ED8] rounded-[6px] text-xs font-semibold text-[#0F172A] hover:text-[#1D4ED8] transition-colors group"
+                          >
+                            <span>{formatSocialLabel(soc)}</span>
+                            <ExternalLink className="w-3.5 h-3.5 text-[#64748B] group-hover:text-[#1D4ED8] shrink-0" />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div className="pt-1 flex items-center justify-between gap-2">
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowWebDeveloperModal(false);
+                    setActivePage('admin');
+                  }}
+                  className="text-xs font-medium text-[#1D4ED8] hover:underline cursor-pointer"
+                >
+                  Edit Social Media
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setShowWebDeveloperModal(false)}
+                className="px-4 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px]"
               >
                 Close
               </button>
@@ -6786,7 +7069,16 @@ export default function App() {
       <footer className="bg-white border-t border-[#D8DEE6] py-3 px-4 sm:px-6 text-[11px] text-[#64748B]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 font-mono">
           <span>Version 1.0.0</span>
-          <span>Created by Farrel Maisoon Maulana</span>
+          <span>
+            Created by{' '}
+            <button
+              type="button"
+              onClick={() => setShowWebDeveloperModal(true)}
+              className="text-[#0F172A] hover:text-[#1D4ED8] font-semibold underline decoration-[#CBD5E1] hover:decoration-[#1D4ED8] cursor-pointer transition-colors"
+            >
+              Farrel Maisoon Maulana
+            </button>
+          </span>
         </div>
       </footer>
     </div>
