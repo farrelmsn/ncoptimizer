@@ -62,7 +62,8 @@ import {
   XCircle,
   FileArchive,
   Inbox,
-  Building2
+  Building2,
+  ExternalLink
 } from 'lucide-react';
 
 // ============================================================================
@@ -79,6 +80,72 @@ function isOptimizerDomainEmail(email = '') {
 
 function isGmailAddress(email = '') {
   return /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email.trim());
+}
+
+const SOCIAL_PLATFORM_OPTIONS = [
+  { value: 'instagram', label: 'Instagram' },
+  { value: 'linkedin', label: 'LinkedIn' },
+  { value: 'youtube', label: 'YouTube' },
+  { value: 'google_scholar', label: 'Google Scholar' },
+  { value: 'other', label: 'Lainnya (Isi Sendiri)' }
+];
+
+function normalizeSocialLinks(rawLinks) {
+  if (!Array.isArray(rawLinks)) return [];
+  return rawLinks
+    .map((item, idx) => {
+      if (!item || typeof item !== 'object') return null;
+      const rawPlatform = String(item.platform || item.type || 'instagram').trim();
+      const lower = rawPlatform.toLowerCase();
+      let platform = 'instagram';
+      let customPlatform = String(item.customPlatform || item.customLabel || '').trim();
+
+      if (lower === 'instagram' || lower === 'ig') {
+        platform = 'instagram';
+      } else if (lower === 'linkedin' || lower === 'in') {
+        platform = 'linkedin';
+      } else if (lower === 'youtube' || lower === 'yt') {
+        platform = 'youtube';
+      } else if (lower === 'google_scholar' || lower === 'google scholar' || lower === 'scholar') {
+        platform = 'google_scholar';
+      } else {
+        platform = 'other';
+        if (!customPlatform && rawPlatform && lower !== 'other' && lower !== 'lainnya') {
+          customPlatform = rawPlatform;
+        }
+      }
+
+      return {
+        id: item.id || `soc-${idx}-${Date.now()}`,
+        platform,
+        customPlatform,
+        url: String(item.url || item.link || '').trim()
+      };
+    })
+    .filter(Boolean);
+}
+
+function getCleanSocialLinks(rawLinks) {
+  return normalizeSocialLinks(rawLinks).filter((item) => {
+    if (!item.url) return false;
+    if (item.platform === 'other' && !item.customPlatform) return false;
+    return true;
+  });
+}
+
+function formatSocialLabel(item) {
+  if (item.platform === 'instagram') return 'Instagram';
+  if (item.platform === 'linkedin') return 'LinkedIn';
+  if (item.platform === 'youtube') return 'YouTube';
+  if (item.platform === 'google_scholar') return 'Google Scholar';
+  return (item.customPlatform || '').trim() || 'Sosial Media';
+}
+
+function sanitizeHref(rawUrl = '') {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
 }
 
 function getFirebaseConfig() {
@@ -2619,6 +2686,7 @@ export default function App() {
   const [profileCurrentPassword, setProfileCurrentPassword] = useState('');
   const [profileNewPassword, setProfileNewPassword] = useState('');
   const [profileConfirmPassword, setProfileConfirmPassword] = useState('');
+  const [profileSocialLinks, setProfileSocialLinks] = useState([]);
 
   // Admin Settings Draft
   const [adminTitleDraft, setAdminTitleDraft] = useState(siteConfig.siteTitle);
@@ -2656,12 +2724,15 @@ export default function App() {
   const detectedMachineInfo = useMemo(() => detectMachineFromNC(ncRawText), [ncRawText]);
 
   const syncProfileToState = (profile) => {
-    saveLocalUserProfile(profile);
-    setCurrentUser(profile);
-    setProfileName(profile.name || '');
-    setProfileEmail(profile.email || '');
-    setProfileInstitution(profile.institution || '');
-    setProfilePhotoUrl(profile.photoURL || '');
+    const normalizedSocials = normalizeSocialLinks(profile.socialLinks);
+    const normalizedProfile = { ...profile, socialLinks: normalizedSocials };
+    saveLocalUserProfile(normalizedProfile);
+    setCurrentUser(normalizedProfile);
+    setProfileName(normalizedProfile.name || '');
+    setProfileEmail(normalizedProfile.email || '');
+    setProfileInstitution(normalizedProfile.institution || '');
+    setProfilePhotoUrl(normalizedProfile.photoURL || '');
+    setProfileSocialLinks(normalizedSocials);
     setAccounts((prev) => {
       const idx = prev.findIndex((a) => a.uid === profile.uid || a.email === profile.email);
       if (idx >= 0) {
@@ -3525,6 +3596,15 @@ export default function App() {
           (currentUser.email || '').toLowerCase()
           ? currentUser.institution || existingOpt?.developerInstitution || ''
           : existingOpt?.developerInstitution || '',
+      developerSocialLinks: getCleanSocialLinks(
+        !existingOpt ||
+        existingOpt.developerUid === currentUser.uid ||
+        existingOpt.authorUid === currentUser.uid ||
+        (existingOpt.developerEmail || existingOpt.authorEmail || '').toLowerCase() ===
+          (currentUser.email || '').toLowerCase()
+          ? currentUser.socialLinks || existingOpt?.developerSocialLinks || []
+          : existingOpt?.developerSocialLinks || []
+      ),
       authorName: formAuthorName.trim() || currentUser.name,
       authorEmail: existingOpt?.authorEmail || currentUser.email,
       authorUid: existingOpt?.authorUid || currentUser.uid,
@@ -3746,12 +3826,14 @@ export default function App() {
       }
 
       const previousEmail = currentUser.email;
+      const cleanedSocialLinks = getCleanSocialLinks(profileSocialLinks);
       const updatedUser = {
         ...currentUser,
         name: trimmedName,
         email: trimmedEmail,
         institution: trimmedInst,
-        photoURL: profilePhotoUrl
+        photoURL: profilePhotoUrl,
+        socialLinks: cleanedSocialLinks
       };
 
       syncProfileToState(updatedUser);
@@ -3768,6 +3850,7 @@ export default function App() {
           developerUid: currentUser.uid,
           developerPhotoUrl: profilePhotoUrl,
           developerInstitution: trimmedInst,
+          developerSocialLinks: cleanedSocialLinks,
           authorName: trimmedName,
           authorEmail: trimmedEmail,
           authorUid: currentUser.uid,
@@ -3800,6 +3883,7 @@ export default function App() {
                 developerUid: currentUser.uid,
                 developerPhotoUrl: profilePhotoUrl,
                 developerInstitution: trimmedInst,
+                developerSocialLinks: cleanedSocialLinks,
                 authorName: trimmedName,
                 authorEmail: trimmedEmail,
                 authorUid: currentUser.uid,
@@ -4045,10 +4129,20 @@ export default function App() {
         (devUid && a.uid === devUid) ||
         (devEmail && a.email && a.email.toLowerCase() === devEmail.toLowerCase())
     );
+    const rawSocials =
+      (Array.isArray(matchedAcc?.socialLinks) && matchedAcc.socialLinks.length > 0
+        ? matchedAcc.socialLinks
+        : null) ||
+      (Array.isArray(opt.developerSocialLinks) && opt.developerSocialLinks.length > 0
+        ? opt.developerSocialLinks
+        : null) ||
+      [];
+
     return {
       name: opt.developerName || opt.authorName || matchedAcc?.name || 'Unknown Developer',
       photoURL: matchedAcc?.photoURL || opt.developerPhotoUrl || opt.authorPhotoUrl || '',
       institution: matchedAcc?.institution || opt.developerInstitution || '',
+      socialLinks: getCleanSocialLinks(rawSocials),
       optimizerName: opt.name || ''
     };
   };
@@ -4198,6 +4292,7 @@ export default function App() {
                     setProfileEmail(currentUser.email || '');
                     setProfileInstitution(currentUser.institution || '');
                     setProfilePhotoUrl(currentUser.photoURL || '');
+                    setProfileSocialLinks(normalizeSocialLinks(currentUser.socialLinks));
                     setProfileCurrentPassword('');
                     setProfileNewPassword('');
                     setProfileConfirmPassword('');
@@ -5995,6 +6090,136 @@ export default function App() {
               </div>
 
               <div className="border-t border-[#E2E8F0] pt-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#0F172A]">
+                      Social Media Links <span className="font-normal text-[#64748B]">(Optional)</span>
+                    </div>
+                    <p className="text-[11px] text-[#64748B]">
+                      Add one or more social media or academic profile links to display on your Developer Information card.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProfileSocialLinks((prev) => [
+                        ...prev,
+                        {
+                          id: `soc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          platform: 'instagram',
+                          customPlatform: '',
+                          url: ''
+                        }
+                      ])
+                    }
+                    className="px-2.5 py-1.5 bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE] rounded-[6px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Link</span>
+                  </button>
+                </div>
+
+                {profileSocialLinks.length === 0 ? (
+                  <div className="border border-dashed border-[#CBD5E1] rounded-[6px] p-3 text-center text-[11px] text-[#64748B] bg-[#F8FAFC]">
+                    No social media links added yet. Click &ldquo;Add Link&rdquo; if you want to share Instagram, LinkedIn, YouTube, Google Scholar, or another link.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {profileSocialLinks.map((item, idx) => (
+                      <div
+                        key={item.id || idx}
+                        className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-semibold text-[#334155]">
+                            Platform #{idx + 1}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProfileSocialLinks((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="px-2 py-0.5 text-[11px] text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] rounded inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+
+                        <select
+                          value={item.platform || 'instagram'}
+                          onChange={(e) => {
+                            const nextPlatform = e.target.value;
+                            setProfileSocialLinks((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      platform: nextPlatform,
+                                      customPlatform:
+                                        nextPlatform === 'other' ? row.customPlatform || '' : ''
+                                    }
+                                  : row
+                              )
+                            );
+                          }}
+                          className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+                        >
+                          {SOCIAL_PLATFORM_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        {item.platform === 'other' && (
+                          <input
+                            type="text"
+                            value={item.customPlatform || ''}
+                            onChange={(e) =>
+                              setProfileSocialLinks((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, customPlatform: e.target.value } : row
+                                )
+                              )
+                            }
+                            placeholder="Enter platform name (e.g., GitHub, ORCID, Website)"
+                            className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+                          />
+                        )}
+
+                        <input
+                          type="text"
+                          value={item.url || ''}
+                          onChange={(e) =>
+                            setProfileSocialLinks((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, url: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder={
+                            item.platform === 'instagram'
+                              ? 'https://instagram.com/username'
+                              : item.platform === 'linkedin'
+                              ? 'https://linkedin.com/in/username'
+                              : item.platform === 'youtube'
+                              ? 'https://youtube.com/@channel'
+                              : item.platform === 'google_scholar'
+                              ? 'https://scholar.google.com/citations?user=...'
+                              : 'https://your-link.com'
+                          }
+                          className="w-full px-3 py-2 font-mono text-[11.5px] border border-[#CBD5E1] rounded-[6px] bg-white text-[#0F172A]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-[#E2E8F0] pt-3.5 space-y-3">
                 <div className="font-semibold text-[#0F172A]">
                   Security &amp; Password Update (Optional)
                 </div>
@@ -6132,16 +6357,49 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-4 space-y-1.5 text-xs sm:text-[13px]">
-              <div className="flex items-center gap-1.5 font-semibold text-[#334155]">
-                <Building2 className="w-4 h-4 text-[#1D4ED8] shrink-0" />
-                <span>Laboratory / Workshop</span>
+            <div className="space-y-2.5 text-xs sm:text-[13px]">
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-[#334155]">
+                  <Building2 className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                  <span>Laboratory / Workshop</span>
+                </div>
+                <div className="text-[#0F172A] font-medium pl-5.5">
+                  {selectedDeveloperInfo.institution && selectedDeveloperInfo.institution.trim()
+                    ? selectedDeveloperInfo.institution
+                    : 'Not specified'}
+                </div>
               </div>
-              <div className="text-[#0F172A] font-medium pl-5.5">
-                {selectedDeveloperInfo.institution && selectedDeveloperInfo.institution.trim()
-                  ? selectedDeveloperInfo.institution
-                  : 'Not specified'}
-              </div>
+
+              {Array.isArray(selectedDeveloperInfo.socialLinks) &&
+                selectedDeveloperInfo.socialLinks.length > 0 && (
+                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-2">
+                    <div className="font-semibold text-[#334155]">Social Media</div>
+                    <div className="space-y-1.5">
+                      {selectedDeveloperInfo.socialLinks.map((soc) => {
+                        const href = sanitizeHref(soc.url);
+                        return (
+                          <a
+                            key={soc.id}
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-2 px-3 py-2 bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#93C5FD] rounded-[6px] transition-colors group"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#0F172A] group-hover:text-[#1D4ED8]">
+                                {formatSocialLabel(soc)}
+                              </div>
+                              <div className="text-[11px] font-mono text-[#1D4ED8] truncate underline">
+                                {soc.url}
+                              </div>
+                            </div>
+                            <ExternalLink className="w-3.5 h-3.5 text-[#64748B] group-hover:text-[#1D4ED8] shrink-0" />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
             </div>
 
             <div className="pt-1 flex justify-end">
