@@ -177,7 +177,7 @@ function compressProfileImage(file) {
     reader.onload = (ev) => {
       const img = new Image();
       img.onload = () => {
-        const size = 160;
+        const size = 360;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
@@ -186,7 +186,7 @@ function compressProfileImage(file) {
         const sx = (img.width - minSide) / 2;
         const sy = (img.height - minSide) / 2;
         ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
       };
       img.onerror = () => reject(new Error('Failed to load selected image.'));
       img.src = String(ev.target?.result || '');
@@ -4383,10 +4383,10 @@ export default function App() {
                                   <img
                                     src={authorAvatar}
                                     alt={devName}
-                                    className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] group-hover:border-[#1D4ED8] shrink-0 transition-colors"
+                                    className="w-8 h-8 rounded-full object-cover object-top border border-[#CBD5E1] group-hover:border-[#1D4ED8] shrink-0 transition-colors"
                                   />
                                 ) : (
-                                  <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] group-hover:border-[#1D4ED8] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0 transition-colors">
+                                  <div className="w-8 h-8 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] group-hover:border-[#1D4ED8] text-[#1D4ED8] text-[11px] font-bold flex items-center justify-center shrink-0 transition-colors">
                                     {getInitials(devName)}
                                   </div>
                                 )}
@@ -6094,10 +6094,10 @@ export default function App() {
           onClick={() => setSelectedDeveloperInfo(null)}
         >
           <div
-            className="bg-white border border-[#D8DEE6] rounded-[6px] max-w-sm w-full p-5 space-y-4"
+            className="bg-white border border-[#D8DEE6] rounded-[6px] max-w-md w-full p-6 space-y-5 shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3.5">
               <h2 className="text-base font-bold text-[#0F172A]">Developer Information</h2>
               <button
                 type="button"
@@ -6109,35 +6109,35 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
+            <div className="flex flex-col items-center text-center space-y-3 pt-1">
               {selectedDeveloperInfo.photoURL ? (
                 <img
                   src={selectedDeveloperInfo.photoURL}
                   alt={selectedDeveloperInfo.name}
-                  className="w-20 h-20 rounded-full object-cover border border-[#CBD5E1]"
+                  className="w-36 h-36 sm:w-40 sm:h-40 rounded-full object-cover object-top border-2 border-[#CBD5E1] shadow-sm"
                 />
               ) : (
-                <div className="w-20 h-20 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-xl font-bold flex items-center justify-center">
+                <div className="w-36 h-36 sm:w-40 sm:h-40 rounded-full bg-[#EFF6FF] border-2 border-[#BFDBFE] text-[#1D4ED8] text-3xl font-bold flex items-center justify-center shadow-sm">
                   {getInitials(selectedDeveloperInfo.name)}
                 </div>
               )}
 
               <div>
-                <div className="text-base font-bold text-[#0F172A]">
+                <div className="text-lg font-bold text-[#0F172A]">
                   {selectedDeveloperInfo.name}
                 </div>
-                <span className="inline-block mt-1 text-[10.5px] font-mono uppercase px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">
+                <span className="inline-block mt-1.5 text-[11px] font-mono uppercase px-2.5 py-0.5 rounded bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">
                   Developer
                 </span>
               </div>
             </div>
 
-            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-1 text-xs">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-4 space-y-1.5 text-xs sm:text-[13px]">
               <div className="flex items-center gap-1.5 font-semibold text-[#334155]">
-                <Building2 className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <Building2 className="w-4 h-4 text-[#1D4ED8] shrink-0" />
                 <span>Laboratory / Workshop</span>
               </div>
-              <div className="text-[#0F172A] font-medium pl-5">
+              <div className="text-[#0F172A] font-medium pl-5.5">
                 {selectedDeveloperInfo.institution && selectedDeveloperInfo.institution.trim()
                   ? selectedDeveloperInfo.institution
                   : 'Not specified'}
@@ -6148,7 +6148,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSelectedDeveloperInfo(null)}
-                className="px-4 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px]"
+                className="px-4 py-2 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px]"
               >
                 Close
               </button>
