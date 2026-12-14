@@ -70,7 +70,15 @@ import {
 let db = null;
 let auth = null;
 let appId = 'nc-code-optimizer';
-const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@nccodeoptimizer.org').toLowerCase();
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@optimizer.com').toLowerCase();
+
+function isOptimizerDomainEmail(email = '') {
+  return /^[^\s@]+@optimizer\.com$/i.test(email.trim());
+}
+
+function isGmailAddress(email = '') {
+  return /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email.trim());
+}
 
 function getFirebaseConfig() {
   const apiKey = (import.meta.env.VITE_FIREBASE_API_KEY || '').trim();
@@ -2675,8 +2683,19 @@ export default function App() {
   };
 
   const resolveGoogleUserProfile = async (gUser) => {
-    const email = gUser.email || '';
+    const email = (gUser.email || '').trim();
     const googlePhoto = gUser.photoURL || '';
+
+    if (!isGmailAddress(email) && email.toLowerCase() !== ADMIN_EMAIL) {
+      if (auth) {
+        await signOut(auth).catch(() => {});
+      }
+      setShowAuthModal(true);
+      setAuthError(
+        'Gmail sign-in only accepts @gmail.com accounts. Please sign in with a @gmail.com account or use an @optimizer.com email.'
+      );
+      return;
+    }
 
     let existing = null;
     if (db) {
@@ -2708,7 +2727,7 @@ export default function App() {
       syncProfileToState(merged);
       setShowAuthModal(false);
       resetAuthModalState();
-      notify('success', `Signed in with Google as ${merged.name}.`);
+      notify('success', `Signed in with Gmail as ${merged.name}.`);
       return;
     }
 
@@ -2721,7 +2740,7 @@ export default function App() {
         photoURL: googlePhoto,
         role: 'admin',
         status: 'active',
-        authProvider: 'Google OAuth'
+        authProvider: 'Gmail'
       };
       if (db) {
         withTimeout(
@@ -2964,7 +2983,7 @@ export default function App() {
     isManualAuthFlowRef.current = true;
     setAuthBusy(true);
     setAuthAction('google');
-    setActionLockMessage('Waiting for Google Sign-In...');
+    setActionLockMessage('Waiting for Gmail Sign-In...');
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -2974,7 +2993,7 @@ export default function App() {
       await resolveGoogleUserProfile(cred.user);
     } catch (err) {
       if (err?.code === 'auth/popup-blocked') {
-        setActionLockMessage('Popup blocked. Redirecting to Google...');
+        setActionLockMessage('Popup blocked. Redirecting to Gmail...');
         try {
           const provider = new GoogleAuthProvider();
           provider.setCustomParameters({ prompt: 'select_account' });
@@ -3004,7 +3023,7 @@ export default function App() {
     }
     setAuthBusy(true);
     setAuthAction('google');
-    setActionLockMessage('Redirecting to Google Sign-In...');
+    setActionLockMessage('Redirecting to Gmail Sign-In...');
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -3022,7 +3041,7 @@ export default function App() {
     if (!pendingGoogleUser) return;
     setAuthBusy(true);
     setAuthAction('google_role');
-    setActionLockMessage('Creating Google account...');
+    setActionLockMessage('Creating Gmail account...');
     setAuthError('');
 
     try {
@@ -3035,7 +3054,7 @@ export default function App() {
         photoURL: pendingGoogleUser.photoURL || '',
         role: safeRole,
         status: 'active',
-        authProvider: 'Google OAuth'
+        authProvider: 'Gmail'
       };
 
       if (db) {
@@ -3056,7 +3075,7 @@ export default function App() {
       resetAuthModalState();
       notify(
         'success',
-        `Account created with Google as ${safeRole === 'developer' ? 'Developer' : 'Regular User'}.`
+        `Account created with Gmail as ${safeRole === 'developer' ? 'Developer' : 'Regular User'}.`
       );
     } catch (err) {
       setAuthError(formatAuthError(err));
@@ -3075,6 +3094,12 @@ export default function App() {
 
     if (!email || !password) {
       setAuthError('Email and password are required.');
+      return;
+    }
+    if (!isOptimizerDomainEmail(email) && email.toLowerCase() !== ADMIN_EMAIL) {
+      setAuthError(
+        'Direct email sign-in is only available for @optimizer.com accounts. For Gmail accounts, please click "Login with Gmail".'
+      );
       return;
     }
     if (!auth) {
@@ -3170,6 +3195,12 @@ export default function App() {
 
     if (!name || !email || !password) {
       setAuthError('Full name, email, and password are required.');
+      return;
+    }
+    if (!isOptimizerDomainEmail(email) && email.toLowerCase() !== ADMIN_EMAIL) {
+      setAuthError(
+        'Direct account creation is restricted to @optimizer.com email addresses (e.g., name@optimizer.com). To register with Gmail, please use "Sign up with Gmail".'
+      );
       return;
     }
     if (password.length < 6) {
@@ -3661,6 +3692,17 @@ export default function App() {
     try {
       const emailChanged = trimmedEmail.toLowerCase() !== (currentUser.email || '').toLowerCase();
       const wantsPasswordChange = Boolean(profileNewPassword);
+
+      if (
+        emailChanged &&
+        currentUser.authProvider !== 'Gmail' &&
+        currentUser.authProvider !== 'Google OAuth' &&
+        !isOptimizerDomainEmail(trimmedEmail) &&
+        trimmedEmail.toLowerCase() !== ADMIN_EMAIL
+      ) {
+        notify('error', 'Direct account email addresses must use the @optimizer.com domain.');
+        return;
+      }
 
       if (firebaseUser) {
         if ((emailChanged || wantsPasswordChange) && profileCurrentPassword) {
@@ -4291,9 +4333,6 @@ export default function App() {
                           <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
                           <span className="absolute top-2 left-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10px] font-mono px-2 py-0.5 rounded-[4px]">
                             Results Optimizer Sample Toolpath
-                          </span>
-                          <span className="absolute bottom-2 right-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10.5px] font-mono px-2 py-0.5 rounded-[4px]">
-                            {opt.packageFileName || 'optimizer.zip'}
                           </span>
                         </div>
 
@@ -6051,7 +6090,7 @@ export default function App() {
                     onClick={handleGoogleRedirectLogin}
                     className="text-[11px] font-semibold underline text-[#1D4ED8] hover:text-[#1E40AF] pl-6"
                   >
-                    Use Google Redirect Sign-In instead
+                    Use Gmail Redirect Sign-In instead
                   </button>
                 )}
               </div>
@@ -6060,7 +6099,7 @@ export default function App() {
             {pendingGoogleUser ? (
               <form onSubmit={handleCompleteGoogleSignup} className="space-y-3.5 text-xs">
                 <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3">
-                  <div className="text-[#64748B] text-[11px] font-mono">Signed in with Google</div>
+                  <div className="text-[#64748B] text-[11px] font-mono">Signed in with Gmail</div>
                   <div className="font-semibold text-[#0F172A] mt-0.5">{pendingGoogleUser.email}</div>
                 </div>
 
@@ -6187,17 +6226,17 @@ export default function App() {
                   )}
                   <span>
                     {authBusy && authAction === 'google'
-                      ? 'Connecting to Google...'
+                      ? 'Connecting to Gmail...'
                       : authTab === 'signin'
-                      ? 'Login with Google'
-                      : 'Sign up with Google'}
+                      ? 'Login with Gmail'
+                      : 'Sign up with Gmail'}
                   </span>
                 </button>
 
                 <div className="relative flex items-center py-0.5">
                   <div className="flex-grow border-t border-[#E2E8F0]" />
                   <span className="shrink-0 mx-3 text-[11px] font-mono uppercase text-[#64748B]">
-                    or with email
+                    or with @optimizer.com
                   </span>
                   <div className="flex-grow border-t border-[#E2E8F0]" />
                 </div>
@@ -6210,7 +6249,7 @@ export default function App() {
                       disabled={authBusy}
                       value={authEmailInput}
                       onChange={(e) => setAuthEmailInput(e.target.value)}
-                      placeholder="Email Address"
+                      placeholder="Email Address (username@optimizer.com)"
                       className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
                     <input
@@ -6245,15 +6284,20 @@ export default function App() {
                       placeholder="Full Name *"
                       className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
                     />
-                    <input
-                      type="email"
-                      required
-                      disabled={authBusy}
-                      value={authEmailInput}
-                      onChange={(e) => setAuthEmailInput(e.target.value)}
-                      placeholder="Email Address *"
-                      className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
-                    />
+                    <div className="space-y-1">
+                      <input
+                        type="email"
+                        required
+                        disabled={authBusy}
+                        value={authEmailInput}
+                        onChange={(e) => setAuthEmailInput(e.target.value)}
+                        placeholder="Email Address (username@optimizer.com) *"
+                        className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px] disabled:bg-[#F8FAFC]"
+                      />
+                      <p className="text-[11px] text-[#64748B]">
+                        Direct account creation only supports <strong className="text-[#334155]">@optimizer.com</strong>. Use <strong className="text-[#334155]">Sign up with Gmail</strong> above for <code className="font-mono">@gmail.com</code>.
+                      </p>
+                    </div>
                     <input
                       type="password"
                       required
@@ -6347,7 +6391,7 @@ export default function App() {
                   onClick={handleGoogleRedirectLogin}
                   className="text-[#1D4ED8] font-medium hover:underline cursor-pointer"
                 >
-                  Use Redirect Login
+                  Use Gmail Redirect Login
                 </button>
                 <span className="text-[#CBD5E1]">|</span>
                 <button
