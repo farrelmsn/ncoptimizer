@@ -61,7 +61,8 @@ import {
   Clock,
   XCircle,
   FileArchive,
-  Inbox
+  Inbox,
+  Building2
 } from 'lucide-react';
 
 // ============================================================================
@@ -2569,6 +2570,7 @@ export default function App() {
   // Catalog Optimizers & Saved User Runs (Clean: starts empty, synced from Firestore)
   const [optimizers, setOptimizers] = useState([]);
   const [selectedOptimizer, setSelectedOptimizer] = useState(null);
+  const [selectedDeveloperInfo, setSelectedDeveloperInfo] = useState(null);
   const [savedRuns, setSavedRuns] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -3515,6 +3517,14 @@ export default function App() {
       developerEmail: existingOpt?.developerEmail || existingOpt?.authorEmail || currentUser.email,
       developerUid: existingOpt?.developerUid || existingOpt?.authorUid || currentUser.uid,
       developerPhotoUrl: existingOpt?.developerPhotoUrl || existingOpt?.authorPhotoUrl || currentUser.photoURL || '',
+      developerInstitution:
+        !existingOpt ||
+        existingOpt.developerUid === currentUser.uid ||
+        existingOpt.authorUid === currentUser.uid ||
+        (existingOpt.developerEmail || existingOpt.authorEmail || '').toLowerCase() ===
+          (currentUser.email || '').toLowerCase()
+          ? currentUser.institution || existingOpt?.developerInstitution || ''
+          : existingOpt?.developerInstitution || '',
       authorName: formAuthorName.trim() || currentUser.name,
       authorEmail: existingOpt?.authorEmail || currentUser.email,
       authorUid: existingOpt?.authorUid || currentUser.uid,
@@ -3757,6 +3767,7 @@ export default function App() {
           developerEmail: trimmedEmail,
           developerUid: currentUser.uid,
           developerPhotoUrl: profilePhotoUrl,
+          developerInstitution: trimmedInst,
           authorName: trimmedName,
           authorEmail: trimmedEmail,
           authorUid: currentUser.uid,
@@ -3788,6 +3799,7 @@ export default function App() {
                 developerEmail: trimmedEmail,
                 developerUid: currentUser.uid,
                 developerPhotoUrl: profilePhotoUrl,
+                developerInstitution: trimmedInst,
                 authorName: trimmedName,
                 authorEmail: trimmedEmail,
                 authorUid: currentUser.uid,
@@ -4016,10 +4028,29 @@ export default function App() {
   const resolveAuthorAvatar = (opt) => {
     const matchedAcc = displayedAccounts.find(
       (a) =>
-        (opt.authorUid && a.uid === opt.authorUid) ||
-        (opt.authorEmail && a.email && a.email.toLowerCase() === opt.authorEmail.toLowerCase())
+        ((opt.developerUid || opt.authorUid) &&
+          a.uid === (opt.developerUid || opt.authorUid)) ||
+        ((opt.developerEmail || opt.authorEmail) &&
+          a.email &&
+          a.email.toLowerCase() === (opt.developerEmail || opt.authorEmail).toLowerCase())
     );
-    return matchedAcc?.photoURL || opt.authorPhotoUrl || '';
+    return matchedAcc?.photoURL || opt.developerPhotoUrl || opt.authorPhotoUrl || '';
+  };
+
+  const resolveDeveloperInfo = (opt) => {
+    const devUid = opt.developerUid || opt.authorUid;
+    const devEmail = opt.developerEmail || opt.authorEmail;
+    const matchedAcc = displayedAccounts.find(
+      (a) =>
+        (devUid && a.uid === devUid) ||
+        (devEmail && a.email && a.email.toLowerCase() === devEmail.toLowerCase())
+    );
+    return {
+      name: opt.developerName || opt.authorName || matchedAcc?.name || 'Unknown Developer',
+      photoURL: matchedAcc?.photoURL || opt.developerPhotoUrl || opt.authorPhotoUrl || '',
+      institution: matchedAcc?.institution || opt.developerInstitution || '',
+      optimizerName: opt.name || ''
+    };
   };
 
   const isAuthorOrAdmin =
@@ -4342,22 +4373,30 @@ export default function App() {
                               {opt.name}
                             </h2>
                             <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5">
-                              <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDeveloperInfo(resolveDeveloperInfo(opt))}
+                                className="flex items-center gap-2 min-w-0 text-left group cursor-pointer rounded-[4px] py-0.5 pr-1 hover:bg-[#F8FAFC] transition-colors"
+                                title="View Developer Profile"
+                              >
                                 {authorAvatar ? (
                                   <img
                                     src={authorAvatar}
                                     alt={devName}
-                                    className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] shrink-0"
+                                    className="w-6 h-6 rounded-full object-cover border border-[#CBD5E1] group-hover:border-[#1D4ED8] shrink-0 transition-colors"
                                   />
                                 ) : (
-                                  <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  <div className="w-6 h-6 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] group-hover:border-[#1D4ED8] text-[#1D4ED8] text-[10px] font-bold flex items-center justify-center shrink-0 transition-colors">
                                     {getInitials(devName)}
                                   </div>
                                 )}
                                 <span className="text-xs text-[#475569] font-mono truncate">
-                                  Developer: <span className="text-[#0F172A] font-medium">{devName}</span>
+                                  Developer:{' '}
+                                  <span className="text-[#0F172A] font-medium group-hover:text-[#1D4ED8] group-hover:underline">
+                                    {devName}
+                                  </span>
                                 </span>
-                              </div>
+                              </button>
 
                               <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium bg-[#F1F5F9] border border-[#CBD5E1] text-[#475569] px-2 py-0.5 rounded-[4px] shrink-0">
                                 <Play className="w-3 h-3 text-[#64748B]" />
@@ -6045,6 +6084,78 @@ export default function App() {
         activeMachine={activeMachine}
         onSaveMachine={handleSaveMachineProfile}
       />
+
+      {/* =====================================================================
+          DEVELOPER PROFILE MODAL (OPENED WHEN CLICKING DEVELOPER ON HOME)
+      ===================================================================== */}
+      {selectedDeveloperInfo && (
+        <div
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          onClick={() => setSelectedDeveloperInfo(null)}
+        >
+          <div
+            className="bg-white border border-[#D8DEE6] rounded-[6px] max-w-sm w-full p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <h2 className="text-base font-bold text-[#0F172A]">Developer Information</h2>
+              <button
+                type="button"
+                onClick={() => setSelectedDeveloperInfo(null)}
+                className="p-1 text-[#64748B] hover:text-[#0F172A] rounded"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
+              {selectedDeveloperInfo.photoURL ? (
+                <img
+                  src={selectedDeveloperInfo.photoURL}
+                  alt={selectedDeveloperInfo.name}
+                  className="w-20 h-20 rounded-full object-cover border border-[#CBD5E1]"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-xl font-bold flex items-center justify-center">
+                  {getInitials(selectedDeveloperInfo.name)}
+                </div>
+              )}
+
+              <div>
+                <div className="text-base font-bold text-[#0F172A]">
+                  {selectedDeveloperInfo.name}
+                </div>
+                <span className="inline-block mt-1 text-[10.5px] font-mono uppercase px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569] border border-[#E2E8F0]">
+                  Developer
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-3.5 space-y-1 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-[#334155]">
+                <Building2 className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                <span>Laboratory / Workshop</span>
+              </div>
+              <div className="text-[#0F172A] font-medium pl-5">
+                {selectedDeveloperInfo.institution && selectedDeveloperInfo.institution.trim()
+                  ? selectedDeveloperInfo.institution
+                  : 'Not specified'}
+              </div>
+            </div>
+
+            <div className="pt-1 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedDeveloperInfo(null)}
+                className="px-4 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-medium rounded-[6px]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =====================================================================
           ACCOUNT SIGN-IN / CREATE ACCOUNT MODAL
