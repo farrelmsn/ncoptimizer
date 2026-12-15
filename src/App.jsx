@@ -4948,22 +4948,14 @@ export default function App() {
                 )}
 
                 {isProcessing ? (
-                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-10 sm:p-14 flex flex-col items-center justify-center text-center space-y-4">
+                  <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-12 sm:p-16 flex flex-col items-center justify-center text-center space-y-4">
                     <div className="w-12 h-12 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center">
                       <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <h2 className="text-base font-bold text-[#0F172A]">
-                        {optStageText || 'Analyzing coordinates...'}
-                      </h2>
-                      <p className="text-xs font-mono text-[#475569]">
-                        Verifying machine: {activeMachine.name}
-                      </p>
-                      <p className="text-xs font-mono text-[#1D4ED8] font-medium">
-                        File: {ncFileName}
-                      </p>
-                    </div>
+                    <h2 className="text-base font-bold text-[#0F172A]">
+                      {optStageText || 'Analyzing coordinates...'}
+                    </h2>
 
                     <div className="w-full max-w-md space-y-1.5 pt-1">
                       <div className="w-full h-2 bg-[#E2E8F0] rounded-full overflow-hidden">
@@ -4975,36 +4967,6 @@ export default function App() {
                       <div className="text-[11px] font-mono text-[#64748B] text-right tabular-nums">
                         {optProgress}%
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1 text-[11px] font-mono">
-                      {[
-                        { label: 'Analyzing coordinates...', min: 0 },
-                        { label: 'Optimizing toolpath...', min: 25 },
-                        { label: 'Building 2D simulation...', min: 55 },
-                        { label: 'Generating optimized .nc output...', min: 82 }
-                      ].map((step, idx, arr) => {
-                        const isActive = optStageText === step.label;
-                        const isDone = optProgress >= (arr[idx + 1]?.min ?? 100);
-                        return (
-                          <React.Fragment key={step.label}>
-                            <span
-                              className={`px-2 py-0.5 rounded-[4px] border ${
-                                isActive
-                                  ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8] font-semibold'
-                                  : isDone
-                                  ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
-                                  : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#94A3B8]'
-                              }`}
-                            >
-                              {step.label.replace('...', '')}
-                            </span>
-                            {idx < arr.length - 1 && (
-                              <span className="text-[#CBD5E1]">&gt;</span>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
                     </div>
                   </div>
                 ) : !optResult ? (
