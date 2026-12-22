@@ -2816,10 +2816,10 @@ function LandingPageView({ onExploreOptimizers, onLearnMore }) {
     },
     {
       id: 'developers',
-      title: 'Optimizer Developers',
+      title: 'Current Developers',
       src: '/optimizer-developers.jpg',
-      alt: 'NC Code Optimizer student developers from 2025 and 2026 cohorts',
-      caption: 'Haekal Arkan M. (2025) • Rido Amari (2026) • Dimas Fadilah L. N. H. (2026) • Farrel Maisoon M. (2026)',
+      alt: 'Current registered developers of NC Code Optimizer',
+      caption: 'Haekal Arkan M. • Rido Amari • Dimas Fadilah L. N. H. • Farrel Maisoon M.',
       imgClass: 'max-h-[290px] w-full object-contain rounded-[4px]'
     }
   ];
@@ -2874,7 +2874,7 @@ function LandingPageView({ onExploreOptimizers, onLearnMore }) {
               </h1>
 
               <p className="text-sm sm:text-[15.5px] text-slate-200/95 leading-relaxed max-w-xl">
-                When a CNC milling machine cuts a part, the cutting tool often wastes time moving through empty air between shapes. <strong className="text-white font-semibold">NC Code Optimizer</strong> reads your standard <code className="font-mono text-[#BAE6FD] bg-white/10 px-1.5 py-0.5 rounded">.nc</code> machining file, finds shorter travel paths without changing your part&apos;s cut shape, and lets you visually compare Before and After before running the machine.
+                In CNC machining, the way a program is structured directly affects how fast and efficiently a part gets made. <strong className="text-white font-semibold">NC Code Optimizer</strong> is an open, browser based platform where developers share specialized optimization methods for standard <code className="font-mono text-[#BAE6FD] bg-white/10 px-1.5 py-0.5 rounded">.nc</code> files, allowing you to apply different strategies to improve machining efficiency and visually compare Before and After results before running your machine.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -2986,10 +2986,10 @@ function LandingPageView({ onExploreOptimizers, onLearnMore }) {
               </h2>
               <div className="space-y-3 text-sm text-[#334155] leading-relaxed">
                 <p>
-                  <strong className="text-[#0F172A]">NC Code Optimizer</strong> began as an initiative at the <strong className="text-[#0F172A]">Manufacturing Process Laboratory</strong>, Industrial Engineering, <strong className="text-[#0F172A]">Telkom University</strong>. It emerged from repeated machining experiments and research projects aimed at producing more efficient CNC toolpaths—cutting down unnecessary non-productive movement while preserving the exact programmed geometry.
+                  <strong className="text-[#0F172A]">NC Code Optimizer</strong> began as an initiative at the <strong className="text-[#0F172A]">Manufacturing Process Laboratory</strong>, Industrial Engineering, <strong className="text-[#0F172A]">Telkom University</strong>. It emerged from repeated machining experiments and research projects focused on a shared goal: making CNC machining processes more efficient through smarter, data driven optimization.
                 </p>
                 <p>
-                  Over multiple cohorts, students developed specialized algorithms—from multi-pocket path sequencing and loop-based airtime minimization to geometry-adaptive point filtering. Instead of leaving these proven results locked inside isolated scripts and lab reports, this platform brings them together in one accessible, browser-based hub for students, makers, and engineers to explore, simulate, and run freely.
+                  Over multiple cohorts, researchers and developers created a variety of optimization algorithms, each tackling different aspects of machining performance based on its own method and target problem. Instead of leaving these results locked inside isolated scripts and lab reports, this platform brings them together in one accessible, browser based hub for students, makers, and engineers to explore, simulate, and run freely.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -3010,7 +3010,7 @@ function LandingPageView({ onExploreOptimizers, onLearnMore }) {
               </div>
             </div>
 
-            {/* Right Side: Sliding Showcase (Supporters / Optimizer Developers) */}
+            {/* Right Side: Sliding Showcase (Supporters / Current Developers) */}
             <div
               className="lg:col-span-7 space-y-2.5"
               onMouseEnter={() => setIsPaused(true)}
@@ -3072,7 +3072,7 @@ function LandingPageView({ onExploreOptimizers, onLearnMore }) {
                 ) : imgFailed.dev ? (
                   <div className="text-center space-y-2 px-6">
                     <div className="text-base font-bold text-[#0F172A]">
-                      Optimizer Developers (2025–2026)
+                      Current Developers
                     </div>
                     <p className="text-xs text-[#64748B]">{currentSlide.caption}</p>
                   </div>
