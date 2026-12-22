@@ -63,7 +63,10 @@ import {
   FileArchive,
   Inbox,
   Building2,
-  ExternalLink
+  ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+  Info
 } from 'lucide-react';
 
 // ============================================================================
@@ -616,9 +619,9 @@ function discretizeArcPoints(mode, x1, y1, z1, x2, y2, z2, iVal, jVal, rVal) {
 }
 
 // ============================================================================
-// HOME CARD TOOLPATH PREVIEW (RENDERS UPLOADED RESULTS OPTIMIZER SAMPLE .NC)
+// OPTIMIZERS CARD TOOLPATH PREVIEW (RENDERS BEFORE / AFTER SAMPLE .NC FILES)
 // ============================================================================
-function OptimizerSampleToolpathPreview({ ncText }) {
+function OptimizerSampleToolpathPreview({ ncText, variant = 'after' }) {
   const preview = useMemo(() => {
     if (!ncText || !ncText.trim()) return null;
     const rawLines = ncText.split(/\r?\n/);
@@ -797,29 +800,32 @@ function OptimizerSampleToolpathPreview({ ncText }) {
 
   if (!preview) {
     return (
-      <div className="w-full h-full bg-[#F8FAFC] flex items-center justify-center text-[11px] font-mono text-[#64748B]">
-        No valid XY toolpath coordinates in sample .nc
+      <div className="w-full h-full bg-[#F8FAFC] flex items-center justify-center px-3 text-center text-[10.5px] font-mono text-[#64748B]">
+        No valid XY toolpath coordinates in .nc
       </div>
     );
   }
 
+  const gridId = variant === 'before' ? 'sample-cad-grid-before' : 'sample-cad-grid-after';
+  const rapidStroke = variant === 'before' ? '#DC2626' : '#1D4ED8';
+
   return (
     <svg viewBox="0 0 360 148" className="w-full h-full bg-[#F8FAFC] block">
       <defs>
-        <pattern id="sample-cad-grid" width="14" height="14" patternUnits="userSpaceOnUse">
+        <pattern id={gridId} width="14" height="14" patternUnits="userSpaceOnUse">
           <path d="M 14 0 L 0 0 0 14" fill="none" stroke="#E2E8F0" strokeWidth="0.65" />
         </pattern>
       </defs>
-      <rect width="360" height="148" fill="url(#sample-cad-grid)" />
+      <rect width="360" height="148" fill={`url(#${gridId})`} />
       {preview.rapidPaths.map((d, idx) => (
         <path
           key={`r-${idx}`}
           d={d}
           fill="none"
-          stroke="#1D4ED8"
+          stroke={rapidStroke}
           strokeWidth="1.25"
           strokeDasharray="4 2.5"
-          opacity="0.85"
+          opacity="0.88"
         />
       ))}
       {preview.cuttingPaths.map((d, idx) => (
@@ -828,7 +834,7 @@ function OptimizerSampleToolpathPreview({ ncText }) {
           d={d}
           fill="none"
           stroke="#1E293B"
-          strokeWidth="1.5"
+          strokeWidth="1.45"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -836,6 +842,44 @@ function OptimizerSampleToolpathPreview({ ncText }) {
       <circle cx={preview.startPt.sx} cy={preview.startPt.sy} r="3" fill="#15803D" />
       <circle cx={preview.endPt.sx} cy={preview.endPt.sy} r="3" fill="#DC2626" />
     </svg>
+  );
+}
+
+function BeforeAfterSamplePreview({ beforeNcText, afterNcText, heightClass = 'h-40' }) {
+  return (
+    <div className={`grid grid-cols-2 divide-x divide-[#D8DEE6] ${heightClass} bg-[#F8FAFC]`}>
+      <div className="relative h-full overflow-hidden">
+        {beforeNcText && beforeNcText.trim() ? (
+          <OptimizerSampleToolpathPreview ncText={beforeNcText} variant="before" />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-[#F8FAFC]">
+            <FileCode2 className="w-5 h-5 text-[#94A3B8] mb-1" />
+            <span className="text-[10.5px] font-mono text-[#64748B] leading-snug">
+              Before .nc sample not uploaded yet
+            </span>
+          </div>
+        )}
+        <span className="absolute top-2 left-2 bg-[#FEF2F2]/95 border border-[#FECACA] text-[#B91C1C] text-[10px] font-mono font-semibold px-2 py-0.5 rounded-[4px]">
+          BEFORE
+        </span>
+      </div>
+
+      <div className="relative h-full overflow-hidden">
+        {afterNcText && afterNcText.trim() ? (
+          <OptimizerSampleToolpathPreview ncText={afterNcText} variant="after" />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-[#F8FAFC]">
+            <FileCode2 className="w-5 h-5 text-[#94A3B8] mb-1" />
+            <span className="text-[10.5px] font-mono text-[#64748B] leading-snug">
+              After .nc sample not uploaded yet
+            </span>
+          </div>
+        )}
+        <span className="absolute top-2 left-2 bg-[#EFF6FF]/95 border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-mono font-semibold px-2 py-0.5 rounded-[4px]">
+          AFTER
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -2241,7 +2285,7 @@ const DEFAULT_ABOUT_CONTENT = {
     'You can configure your own machine work envelope, feedrate limits, spindle speed bounds, safe Z height, and tool collet capacity anytime under Edit machine so that toolpath checks and generated outputs align with the specific CNC equipment you operate.',
   howToUseTitle: 'How to Use NC Code Optimizer',
   howToUseSteps: [
-    'Select an optimizer. On the Home page, browse the catalog of published optimizers, review each developer’s target geometry specification, optimization capability, and sample toolpath preview, then click Use This Optimizer to open the workspace.',
+    'Select an optimizer. On the Optimizers page, browse the catalog of published optimizers, review each developer’s target geometry specification, optimization capability, and Before & After sample toolpath previews, then click Use This Optimizer to open the workspace.',
     'Configure your machine and upload your NC file. Adjust your machine parameters under Edit machine if needed, then upload your .nc file. The cutter diameter is detected automatically from the G-code header when available, or can be entered manually in millimeters.',
     'Run the optimizer and check warnings. Click Run Optimization to execute the selected optimizer and generate an updated G-code program. Any part dimensions, cutter sizes, feedrates, or spindle speeds that exceed your configured machine profile limits are flagged immediately.',
     'Inspect the 2D toolpath simulation. Use the Overlay Comparison, Baseline NC, and Optimized NC views to inspect and compare the toolpath on the 2D canvas. Scroll to zoom, drag to pan, and use the timeline scrubber to step through the sequence.',
@@ -2266,7 +2310,7 @@ const DEFAULT_ABOUT_CONTENT = {
   accountRolesItems: [
     'Guest Users: Can browse published optimizers, upload .nc files, run 2D simulations, and download _OPTIMIZED.nc files without signing in.',
     'Regular Users: Can save optimization history and download previously generated .nc files from the Saved .nc tab, as well as edit their profile.',
-    'Developers: Can publish, edit, and manage their own optimizers on the Home catalog along with sample .nc toolpath previews.'
+    'Developers: Can publish, edit, and manage their own optimizers on the Optimizers catalog along with matching Before & After .nc toolpath samples and optional disclaimers.'
   ]
 };
 
@@ -2611,11 +2655,527 @@ function AboutAndHelpView({
 }
 
 // ============================================================================
+// LANDING PAGE VIEW (LENS.ORG-INSPIRED FIRST PAGE, ACCESSIBLE VIA LOGO CLICK)
+// ============================================================================
+function HeroToolpathDemoSVG({ mode = 'side' }) {
+  // Six asymmetric pockets laid out across a clean 2D workpiece grid
+  const pockets = [
+    { id: 1, path: 'M 28 34 L 70 30 L 76 58 L 32 62 Z', en: [50, 44], ex: [68, 52] },
+    { id: 2, path: 'M 104 26 L 148 28 L 144 58 L 100 56 Z', en: [112, 38], ex: [138, 48] },
+    { id: 3, path: 'M 178 30 L 222 36 L 216 64 L 174 58 Z', en: [188, 42], ex: [210, 54] },
+    { id: 4, path: 'M 32 88 L 78 84 L 74 114 L 28 118 Z', en: [42, 100], ex: [68, 106] },
+    { id: 5, path: 'M 106 86 L 150 90 L 146 118 L 102 114 Z', en: [116, 100], ex: [140, 108] },
+    { id: 6, path: 'M 178 84 L 224 88 L 220 116 L 174 112 Z', en: [190, 96], ex: [212, 106] }
+  ];
+
+  // Scattered inefficient CAM sequence: 1 -> 6 -> 2 -> 4 -> 3 -> 5
+  const beforeOrder = [0, 5, 1, 3, 2, 4];
+  // Neat short optimized sequence: 1 -> 2 -> 3 -> 6 -> 5 -> 4
+  const afterOrder = [0, 1, 2, 5, 4, 3];
+
+  const renderPanel = (order, type, viewTitle, badgeColor, strokeColor, keyPrefix) => (
+    <div className="bg-[#0B192C]/85 border border-white/15 rounded-[6px] p-2.5 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-[10px] font-mono font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-[3px] border ${badgeColor}`}>
+          {viewTitle}
+        </span>
+        <span className="text-[10px] font-mono text-slate-300/80">
+          {type === 'before' ? 'Long air moves' : 'Short air moves'}
+        </span>
+      </div>
+
+      <svg viewBox="0 0 252 142" className="w-full h-auto block rounded-[4px] bg-[#0F2137]">
+        <defs>
+          <pattern id={`hero-grid-${keyPrefix}`} width="16" height="16" patternUnits="userSpaceOnUse">
+            <path d="M 16 0 L 0 0 0 16" fill="none" stroke="rgba(148,163,184,0.12)" strokeWidth="0.7" />
+          </pattern>
+        </defs>
+        <rect width="252" height="142" fill={`url(#hero-grid-${keyPrefix})`} />
+
+        {/* Unchanged cutting pockets */}
+        {pockets.map((p) => (
+          <path
+            key={`${keyPrefix}-p-${p.id}`}
+            d={p.path}
+            fill="rgba(226,232,240,0.06)"
+            stroke="rgba(226,232,240,0.72)"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        ))}
+
+        {/* Air travel lines between pockets */}
+        {order.slice(0, -1).map((fromIdx, step) => {
+          const toIdx = order[step + 1];
+          const from = pockets[fromIdx].ex;
+          const to = pockets[toIdx].en;
+          return (
+            <line
+              key={`${keyPrefix}-l-${step}`}
+              x1={from[0]}
+              y1={from[1]}
+              x2={to[0]}
+              y2={to[1]}
+              stroke={strokeColor}
+              strokeWidth={type === 'before' ? '1.8' : '2.1'}
+              strokeDasharray="4 3"
+              opacity="0.95"
+            />
+          );
+        })}
+
+        {/* Visiting order dots */}
+        {order.map((pIdx, step) => {
+          const pt = pockets[pIdx].en;
+          return (
+            <g key={`${keyPrefix}-n-${step}`}>
+              <circle
+                cx={pt[0]}
+                cy={pt[1]}
+                r="7.5"
+                fill={type === 'before' ? '#991B1B' : '#0369A1'}
+                stroke="#FFFFFF"
+                strokeWidth="1.1"
+              />
+              <text
+                x={pt[0]}
+                y={pt[1] + 0.5}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill="#FFFFFF"
+                fontSize="8"
+                fontWeight="700"
+                fontFamily="monospace"
+              >
+                {step + 1}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+
+  if (mode === 'before') {
+    return renderPanel(
+      beforeOrder,
+      'before',
+      'Before • Standard CAM',
+      'bg-[#FEF2F2]/15 border-[#F87171]/50 text-[#FCA5A5]',
+      '#F87171',
+      'single-before'
+    );
+  }
+  if (mode === 'after') {
+    return renderPanel(
+      afterOrder,
+      'after',
+      'After • Optimized',
+      'bg-[#ECFDF5]/15 border-[#34D399]/50 text-[#6EE7B7]',
+      '#34D399',
+      'single-after'
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {renderPanel(
+        beforeOrder,
+        'before',
+        'Before',
+        'bg-[#FEF2F2]/15 border-[#F87171]/50 text-[#FCA5A5]',
+        '#F87171',
+        'side-before'
+      )}
+      {renderPanel(
+        afterOrder,
+        'after',
+        'After',
+        'bg-[#ECFDF5]/15 border-[#34D399]/50 text-[#6EE7B7]',
+        '#34D399',
+        'side-after'
+      )}
+    </div>
+  );
+}
+
+function LandingPageView({ onExploreOptimizers, onLearnMore }) {
+  const [heroMode, setHeroMode] = useState('side'); // 'side' | 'before' | 'after'
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [imgFailed, setImgFailed] = useState({ mpl: false, dev: false });
+
+  const slides = [
+    {
+      id: 'supporters',
+      title: 'Supporters',
+      src: '/mpl-logo.png',
+      alt: 'Manufacturing Process Laboratory - Industrial Engineering, Telkom University',
+      caption: 'Manufacturing Process Laboratory • Industrial Engineering, Telkom University',
+      imgClass: 'max-h-[190px] w-full object-contain px-4 sm:px-6'
+    },
+    {
+      id: 'developers',
+      title: 'Optimizer Developers',
+      src: '/optimizer-developers.jpg',
+      alt: 'NC Code Optimizer student developers from 2025 and 2026 cohorts',
+      caption: 'Haekal Arkan M. (2025) • Rido Amari (2026) • Dimas Fadilah L. N. H. (2026) • Farrel Maisoon M. (2026)',
+      imgClass: 'max-h-[290px] w-full object-contain rounded-[4px]'
+    }
+  ];
+
+  useEffect(() => {
+    if (isPaused) return;
+    const t = setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % slides.length);
+    }, 6000);
+    return () => clearInterval(t);
+  }, [isPaused, slides.length]);
+
+  const currentSlide = slides[slideIdx];
+
+  return (
+    <div className="w-full">
+      {/* ===================================================================
+          HERO SECTION (LENS.ORG-INSPIRED BLUEPRINT BAND + CURVED TRANSITION)
+      =================================================================== */}
+      <section className="relative bg-gradient-to-br from-[#0B1B2E] via-[#122B4A] to-[#1A436E] text-white overflow-hidden">
+        {/* Subtle CAD drafting grid background */}
+        <div
+          className="absolute inset-0 opacity-[0.14] pointer-events-none"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(148,163,184,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.45) 1px, transparent 1px)',
+            backgroundSize: '40px 40px'
+          }}
+        />
+        <svg
+          className="absolute right-0 top-0 h-full w-1/2 opacity-[0.07] pointer-events-none"
+          viewBox="0 0 400 400"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle cx="300" cy="180" r="140" stroke="#93C5FD" strokeWidth="1" strokeDasharray="6 6" />
+          <circle cx="300" cy="180" r="220" stroke="#93C5FD" strokeWidth="1" />
+          <line x1="80" y1="180" x2="400" y2="180" stroke="#93C5FD" strokeWidth="0.8" />
+          <line x1="300" y1="0" x2="300" y2="400" stroke="#93C5FD" strokeWidth="0.8" />
+        </svg>
+
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-20 lg:pt-16 lg:pb-28">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Left Side: Plain-Language Explanation */}
+            <div className="lg:col-span-6 space-y-5">
+              <div className="text-[11px] font-mono font-semibold tracking-[0.14em] uppercase text-[#7DD3FC]">
+                Web-Based CNC Toolpath Platform
+              </div>
+
+              <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-white leading-[1.16]">
+                Smarter paths for CNC machines, right in your browser
+              </h1>
+
+              <p className="text-sm sm:text-[15.5px] text-slate-200/95 leading-relaxed max-w-xl">
+                When a CNC milling machine cuts a part, the cutting tool often wastes time moving through empty air between shapes. <strong className="text-white font-semibold">NC Code Optimizer</strong> reads your standard <code className="font-mono text-[#BAE6FD] bg-white/10 px-1.5 py-0.5 rounded">.nc</code> machining file, finds shorter travel paths without changing your part&apos;s cut shape, and lets you visually compare Before and After before running the machine.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={onExploreOptimizers}
+                  className="px-5 py-2.5 bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-sm font-semibold rounded-[6px] inline-flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
+                >
+                  <span>Explore Optimizers</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onLearnMore}
+                  className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/25 text-sm font-semibold rounded-[6px] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <HelpCircle className="w-4 h-4" />
+                  <span>How It Works</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Right Side: Translucent Interactive Visualization Panel (Lens.org card style) */}
+            <div className="lg:col-span-6">
+              <div className="bg-[#0E2440]/90 backdrop-blur-sm border border-white/15 rounded-[8px] p-5 sm:p-6 shadow-2xl space-y-4">
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-mono font-semibold tracking-[0.14em] uppercase text-[#38BDF8]">
+                    Visual Concept
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-bold text-white">
+                    See What Optimization Changes
+                  </h2>
+                </div>
+
+                {/* Underlined Tabs (Lens.org inspired) */}
+                <div className="flex items-center gap-5 border-b border-white/15 text-xs font-medium">
+                  {[
+                    { id: 'side', label: 'Side-by-Side' },
+                    { id: 'before', label: 'Before' },
+                    { id: 'after', label: 'After' }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setHeroMode(tab.id)}
+                      className={`pb-2.5 -mb-px border-b-2 transition-colors cursor-pointer ${
+                        heroMode === tab.id
+                          ? 'border-[#38BDF8] text-white font-semibold'
+                          : 'border-transparent text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <HeroToolpathDemoSVG mode={heroMode} />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-200 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block w-3.5 h-[2px] bg-slate-200" />
+                      <span>Actual cut (unchanged)</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block w-3.5 h-0 border-t-2 border-dashed border-[#F87171]" />
+                      <span>Air travel (before)</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block w-3.5 h-0 border-t-2 border-dashed border-[#34D399]" />
+                      <span>Air travel (after)</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Lens.org-style curved bottom transition */}
+        <div className="w-full overflow-hidden leading-none pointer-events-none">
+          <svg
+            viewBox="0 0 1440 72"
+            preserveAspectRatio="none"
+            className="w-full h-10 sm:h-14 lg:h-16 block"
+            aria-hidden="true"
+          >
+            <path
+              d="M0,18 L520,18 C610,18 625,68 725,68 L1440,68 L1440,72 L0,72 Z"
+              fill="#F8FAFC"
+            />
+          </svg>
+        </div>
+      </section>
+
+      {/* ===================================================================
+          HISTORY / INITIATIVE & SUPPORTERS / DEVELOPERS SLIDER (LENS.ORG BAND)
+      =================================================================== */}
+      <section className="bg-[#F8FAFC] py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Left Side: Initiative History */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#0284C7]">
+                Our Initiative
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] leading-tight">
+                Born from Hands-On Research at the Manufacturing Process Laboratory
+              </h2>
+              <div className="space-y-3 text-sm text-[#334155] leading-relaxed">
+                <p>
+                  <strong className="text-[#0F172A]">NC Code Optimizer</strong> began as an initiative at the <strong className="text-[#0F172A]">Manufacturing Process Laboratory</strong>, Industrial Engineering, <strong className="text-[#0F172A]">Telkom University</strong>. It emerged from repeated machining experiments and research projects aimed at producing more efficient CNC toolpaths—cutting down unnecessary non-productive movement while preserving the exact programmed geometry.
+                </p>
+                <p>
+                  Over multiple cohorts, students developed specialized algorithms—from multi-pocket path sequencing and loop-based airtime minimization to geometry-adaptive point filtering. Instead of leaving these proven results locked inside isolated scripts and lab reports, this platform brings them together in one accessible, browser-based hub for students, makers, and engineers to explore, simulate, and run freely.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={onExploreOptimizers}
+                  className="px-5 py-2 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-semibold rounded-full transition-colors cursor-pointer"
+                >
+                  Browse Optimizers
+                </button>
+                <button
+                  type="button"
+                  onClick={onLearnMore}
+                  className="px-5 py-2 bg-white hover:bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1] text-xs sm:text-sm font-semibold rounded-full transition-colors cursor-pointer"
+                >
+                  About &amp; Help
+                </button>
+              </div>
+            </div>
+
+            {/* Right Side: Sliding Showcase (Supporters / Optimizer Developers) */}
+            <div
+              className="lg:col-span-7 space-y-2.5"
+              onMouseEnter={() => setIsPaused(true)}
+              onMouseLeave={() => setIsPaused(false)}
+            >
+              {/* Gray slide heading + < > navigation arrows matching Lens.org */}
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-[#64748B] tracking-tight">
+                  {currentSlide.title}
+                </h3>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)
+                    }
+                    className="w-7 h-7 flex items-center justify-center rounded-[4px] bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] border border-[#BAE6FD] transition-colors cursor-pointer"
+                    aria-label="Previous slide"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
+                    className="w-7 h-7 flex items-center justify-center rounded-[4px] bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] border border-[#BAE6FD] transition-colors cursor-pointer"
+                    aria-label="Next slide"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Clean bordered slide container */}
+              <div className="bg-white border border-[#D8DEE6] rounded-[8px] shadow-sm overflow-hidden h-[340px] sm:h-[380px] flex flex-col items-center justify-center p-5 transition-all">
+                {currentSlide.id === 'supporters' ? (
+                  imgFailed.mpl ? (
+                    <div className="text-center space-y-1.5 px-6">
+                      <Building2 className="w-10 h-10 text-[#1D4ED8] mx-auto" />
+                      <div className="text-base font-bold text-[#0F172A]">
+                        Manufacturing Process Laboratory
+                      </div>
+                      <div className="text-xs text-[#64748B]">
+                        Industrial Engineering • Telkom University
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center w-full">
+                      <img
+                        src={currentSlide.src}
+                        alt={currentSlide.alt}
+                        onError={() => setImgFailed((p) => ({ ...p, mpl: true }))}
+                        className={currentSlide.imgClass}
+                      />
+                      <p className="text-xs text-[#64748B] font-medium mt-6 text-center">
+                        {currentSlide.caption}
+                      </p>
+                    </div>
+                  )
+                ) : imgFailed.dev ? (
+                  <div className="text-center space-y-2 px-6">
+                    <div className="text-base font-bold text-[#0F172A]">
+                      Optimizer Developers (2025–2026)
+                    </div>
+                    <p className="text-xs text-[#64748B]">{currentSlide.caption}</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center w-full h-full">
+                    <img
+                      src={currentSlide.src}
+                      alt={currentSlide.alt}
+                      onError={() => setImgFailed((p) => ({ ...p, dev: true }))}
+                      className={currentSlide.imgClass}
+                    />
+                    <p className="text-[11px] text-[#64748B] font-medium mt-2.5 text-center">
+                      {currentSlide.caption}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Pagination dots */}
+              <div className="flex items-center justify-center gap-2 pt-1">
+                {slides.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSlideIdx(idx)}
+                    aria-label={`Show ${s.title}`}
+                    className={`w-2.5 h-2.5 rounded-full transition-colors cursor-pointer ${
+                      slideIdx === idx ? 'bg-[#0EA5E9]' : 'bg-[#CBD5E1] hover:bg-[#94A3B8]'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===================================================================
+          SIMPLE 3-STEP WORKFLOW STRIP FOR FIRST-TIME VISITORS
+      =================================================================== */}
+      <section className="bg-white border-t border-[#E2E8F0] py-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#64748B]">
+                Simple Workflow
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#0F172A] mt-0.5">
+                Ready in Three Straightforward Steps
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onExploreOptimizers}
+              className="text-xs sm:text-sm font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>Go to Optimizers</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              {
+                step: '01',
+                title: 'Choose an Optimizer',
+                desc: 'Browse community-built optimizers, compare their Before & After sample toolpaths, and pick one that matches your part geometry.'
+              },
+              {
+                step: '02',
+                title: 'Upload Your .nc File',
+                desc: 'Configure your CNC machine travel limits, upload your standard .nc G-code from any CAM software, and run optimization right in your browser.'
+              },
+              {
+                step: '03',
+                title: 'Compare & Download',
+                desc: 'Review the interactive 2D backplot, inspect travel reduction metrics, and download your _OPTIMIZED.nc file ready for verification.'
+              }
+            ].map((item) => (
+              <div
+                key={item.step}
+                className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[6px] p-5 space-y-2"
+              >
+                <span className="inline-block font-mono text-xs font-bold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-[4px]">
+                  {item.step}
+                </span>
+                <h3 className="text-sm font-bold text-[#0F172A]">{item.title}</h3>
+                <p className="text-xs text-[#475569] leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ============================================================================
 // MAIN APPLICATION COMPONENT: NC CODE OPTIMIZER
 // ============================================================================
 export default function App() {
-  // Navigation & Site Configuration ('home' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile' | 'about')
-  const [activePage, setActivePage] = useState('home');
+  // Navigation & Site Configuration ('landing' | 'catalog' | 'workspace' | 'publish' | 'saved' | 'admin' | 'profile' | 'about')
+  const [activePage, setActivePage] = useState('landing');
   const [siteConfig, setSiteConfig] = useState(() => ({
     siteTitle: 'NC Code Optimizer',
     siteLogoUrl: '/nc-logo.png',
@@ -2697,9 +3257,12 @@ export default function App() {
   const [formAuthorName, setFormAuthorName] = useState('');
   const [formGeometrySpec, setFormGeometrySpec] = useState('');
   const [formOptCapability, setFormOptCapability] = useState('');
+  const [formDisclaimer, setFormDisclaimer] = useState('');
   const [formAnalysisMetricsText, setFormAnalysisMetricsText] = useState('');
   const [formPackageFile, setFormPackageFile] = useState('');
   const [formPackageDataUrl, setFormPackageDataUrl] = useState('');
+  const [formBeforeSampleFileName, setFormBeforeSampleFileName] = useState('');
+  const [formBeforeSampleContent, setFormBeforeSampleContent] = useState('');
   const [formSampleFileName, setFormSampleFileName] = useState('');
   const [formSampleContent, setFormSampleContent] = useState('');
 
@@ -3593,9 +4156,12 @@ export default function App() {
     setFormAuthorName(currentUser?.name || '');
     setFormGeometrySpec('');
     setFormOptCapability('');
+    setFormDisclaimer('');
     setFormAnalysisMetricsText('');
     setFormPackageFile('');
     setFormPackageDataUrl('');
+    setFormBeforeSampleFileName('');
+    setFormBeforeSampleContent('');
     setFormSampleFileName('');
     setFormSampleContent('');
   };
@@ -3606,9 +4172,12 @@ export default function App() {
     setFormAuthorName(opt.developerName || opt.authorName || '');
     setFormGeometrySpec(opt.geometrySpec);
     setFormOptCapability(opt.optimizationCapability);
+    setFormDisclaimer(opt.disclaimer || '');
     setFormAnalysisMetricsText((opt.analysisMetrics || []).join(', '));
     setFormPackageFile(opt.packageFileName || '');
     setFormPackageDataUrl(opt.packageFileDataUrl || '');
+    setFormBeforeSampleFileName(opt.beforeSampleFileName || '');
+    setFormBeforeSampleContent(opt.customBeforeSampleContent || '');
     setFormSampleFileName(opt.sampleFileName || '');
     setFormSampleContent(opt.customSampleContent || '');
     setActivePage('publish');
@@ -3636,6 +4205,14 @@ export default function App() {
     }
     if (!formOptName.trim() || !formGeometrySpec.trim() || !formOptCapability.trim()) {
       notify('error', 'Optimizer Name, Target Geometry Specification, and Optimization Capability are required.');
+      return;
+    }
+    if (!formBeforeSampleContent.trim()) {
+      notify('error', 'Before Optimizer Sample (.nc) is required. Please upload the baseline .nc file with the same geometry as the After sample.');
+      return;
+    }
+    if (!formSampleContent.trim()) {
+      notify('error', 'After Optimizer Sample (.nc) is required. Please upload the optimized .nc file with the same geometry as the Before sample.');
       return;
     }
 
@@ -3681,10 +4258,13 @@ export default function App() {
       usageCount: Number(existingOpt?.usageCount || 0),
       geometrySpec: formGeometrySpec.trim(),
       optimizationCapability: formOptCapability.trim(),
+      disclaimer: formDisclaimer.trim(),
       analysisMetrics:
         parsedMetrics.length > 0
           ? parsedMetrics
           : ['Total Non-Cutting Travel (mm)', 'Non-Cutting Reduction (%)'],
+      beforeSampleFileName: formBeforeSampleFileName || 'Before_Optimizer_Sample.nc',
+      customBeforeSampleContent: formBeforeSampleContent || '',
       sampleFileName: formSampleFileName || 'Results_Optimizer_Sample.nc',
       customSampleContent: formSampleContent || '',
       packageFileName: formPackageFile || 'Custom_NC_Optimizer_Package.zip',
@@ -3707,11 +4287,20 @@ export default function App() {
         setOptimizers((prev) => [payload, ...prev]);
       }
 
+      const payloadToSave = { ...payload };
+      if (new Blob([JSON.stringify(payloadToSave)]).size > 940 * 1024 && payloadToSave.packageFileDataUrl) {
+        payloadToSave.packageFileDataUrl = '';
+        notify(
+          'info',
+          `Package "${payloadToSave.packageFileName}" stored as filename only to stay within the database 1 MB document limit.`
+        );
+      }
+
       if (db && firebaseUser) {
         await withTimeout(
           setDoc(
-            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', payload.id),
-            payload
+            doc(db, 'artifacts', appId, 'public', 'data', 'optimizers', payloadToSave.id),
+            payloadToSave
           ),
           5000,
           'Save optimizer'
@@ -3725,8 +4314,8 @@ export default function App() {
           `Optimizer "${payload.name}" uploaded and is now waiting for Admin approval.`
         );
       } else {
-        notify('success', `Published "${payload.name}" to the Home catalog.`);
-        setActivePage('home');
+        notify('success', `Published "${payload.name}" to the Optimizers catalog.`);
+        setActivePage('catalog');
       }
     } catch (err) {
       notify('error', `Failed to upload optimizer: ${err?.message || 'Permission denied'}`);
@@ -3760,7 +4349,7 @@ export default function App() {
           'Approve optimizer'
         );
       }
-      notify('success', `Approved and published "${opt.name}" to the Home catalog.`);
+      notify('success', `Approved and published "${opt.name}" to the Optimizers catalog.`);
     } catch (err) {
       notify('error', `Failed to approve request: ${err?.message || 'Permission denied'}`);
     } finally {
@@ -4260,8 +4849,9 @@ export default function App() {
       <header className="bg-white border-b border-[#D8DEE6] sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div
-            onClick={() => setActivePage('home')}
+            onClick={() => setActivePage('landing')}
             className="flex items-center gap-2.5 cursor-pointer shrink-0"
+            title="Back to Overview"
           >
             <img
               src={siteConfig.siteLogoUrl || '/nc-logo.png'}
@@ -4276,14 +4866,14 @@ export default function App() {
           <nav className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
             <button
               type="button"
-              onClick={() => setActivePage('home')}
+              onClick={() => setActivePage('catalog')}
               className={`px-3 py-1.5 rounded-[6px] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                activePage === 'home'
+                activePage === 'catalog'
                   ? 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
                   : 'text-[#334155] hover:bg-[#F1F5F9]'
               }`}
             >
-              Home
+              Optimizers
             </button>
 
             {isAuthorOrAdmin && (
@@ -4428,7 +5018,7 @@ export default function App() {
                     setCurrentUser(null);
                     setSavedRuns([]);
                     if (['publish', 'admin', 'saved', 'profile'].includes(activePage)) {
-                      setActivePage('home');
+                      setActivePage('landing');
                     }
                     notify('info', 'Signed out.');
                   }}
@@ -4472,11 +5062,21 @@ export default function App() {
       {/* =====================================================================
           MAIN CONTENT VIEWS
       ===================================================================== */}
+      {activePage === 'landing' && (
+        <main className="flex-1 w-full">
+          <LandingPageView
+            onExploreOptimizers={() => setActivePage('catalog')}
+            onLearnMore={() => setActivePage('about')}
+          />
+        </main>
+      )}
+
+      {activePage !== 'landing' && (
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
         {/* -------------------------------------------------------------------
-            VIEW 1: HOME PAGE (TOOLPATH PREVIEW + CIRCULAR AUTHOR PHOTO)
+            VIEW 1: OPTIMIZERS CATALOG (BEFORE/AFTER PREVIEW + AUTHOR PHOTO)
         ------------------------------------------------------------------- */}
-        {activePage === 'home' && (
+        {activePage === 'catalog' && (
           <div className="space-y-5">
             <div className="bg-white border border-[#D8DEE6] rounded-[6px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h1 className="text-base font-bold text-[#0F172A]">Published Toolpath Optimizers</h1>
@@ -4547,7 +5147,6 @@ export default function App() {
                     ((currentUser?.role === 'developer' || currentUser?.role === 'author') &&
                       (devUid === currentUser.uid || devEmail === currentUser.email));
                   const authorAvatar = resolveAuthorAvatar(opt);
-                  const sampleNcForPreview = getOptimizerSampleNC(opt);
 
                   return (
                     <div
@@ -4555,11 +5154,12 @@ export default function App() {
                       className="bg-white border border-[#D8DEE6] rounded-[6px] flex flex-col justify-between overflow-hidden"
                     >
                       <div>
-                        <div className="h-40 border-b border-[#D8DEE6] relative">
-                          <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
-                          <span className="absolute top-2 left-2 bg-white/95 border border-[#CBD5E1] text-[#334155] text-[10px] font-mono px-2 py-0.5 rounded-[4px]">
-                            Results Optimizer Sample Toolpath
-                          </span>
+                        <div className="border-b border-[#D8DEE6]">
+                          <BeforeAfterSamplePreview
+                            beforeNcText={opt.customBeforeSampleContent || ''}
+                            afterNcText={opt.customSampleContent || ''}
+                            heightClass="h-40"
+                          />
                         </div>
 
                         <div className="p-4 space-y-3">
@@ -4621,15 +5221,35 @@ export default function App() {
                       </div>
 
                       <div className="p-4 pt-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => handleUseOptimizer(opt)}
-                            className="flex-1 py-2 px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
+                            className="flex-1 min-w-[165px] py-2 px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-medium rounded-[6px] flex items-center justify-center gap-1.5"
                           >
                             <span>Use This Optimizer</span>
                             <ArrowRight className="w-4 h-4" />
                           </button>
+
+                          {opt.customBeforeSampleContent && opt.customBeforeSampleContent.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const blob = new Blob([opt.customBeforeSampleContent], { type: 'text/plain;charset=utf-8' });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = opt.beforeSampleFileName || 'Before_Optimizer_Sample.nc';
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="py-2 px-2.5 bg-white border border-[#FECACA] hover:bg-[#FEF2F2] text-[#B91C1C] text-xs font-medium rounded-[6px] flex items-center gap-1 whitespace-nowrap"
+                              title="Download Before Optimizer Sample (.nc)"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Before (.nc)</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -4643,11 +5263,11 @@ export default function App() {
                               a.click();
                               URL.revokeObjectURL(url);
                             }}
-                            className="py-2 px-3 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] text-xs font-medium rounded-[6px] flex items-center gap-1.5 whitespace-nowrap"
-                            title="Download Results Optimizer Sample (.nc)"
+                            className="py-2 px-2.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#334155] text-xs font-medium rounded-[6px] flex items-center gap-1 whitespace-nowrap"
+                            title="Download After / Results Optimizer Sample (.nc)"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            <span>Results Optimizer Sample (.nc)</span>
+                            <span>After (.nc)</span>
                           </button>
 
                           {canEdit && (
@@ -4756,13 +5376,27 @@ export default function App() {
               <button
                 type="button"
                 disabled={isProcessing}
-                onClick={() => setActivePage('home')}
+                onClick={() => setActivePage('catalog')}
                 className="text-xs text-[#1D4ED8] font-medium hover:underline disabled:opacity-50 flex items-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back to Home</span>
+                <span>Back to Optimizers</span>
               </button>
             </div>
+
+            {selectedOptimizer?.disclaimer && selectedOptimizer.disclaimer.trim() && (
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] p-3.5 text-xs text-[#92400E] flex items-start gap-2.5">
+                <Info className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-bold text-[#92400E]">
+                    Disclaimer &amp; Algorithm Limitations
+                  </div>
+                  <p className="whitespace-pre-line leading-relaxed text-[#78350F]">
+                    {selectedOptimizer.disclaimer}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {optResult && !isProcessing && optResult.warnings && optResult.warnings.length > 0 && (
               <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[6px] p-3 text-xs text-[#B45309] space-y-1">
@@ -5178,7 +5812,7 @@ export default function App() {
                   </h1>
                   {!isAdmin && (
                     <p className="text-[11px] text-[#64748B] mt-0.5">
-                      Uploaded optimizers are reviewed by an Admin before being published to the Home catalog.
+                      Uploaded optimizers are reviewed by an Admin before being published to the Optimizers catalog.
                     </p>
                   )}
                 </div>
@@ -5275,6 +5909,22 @@ export default function App() {
 
                 <div>
                   <label className="block font-semibold text-[#334155] mb-1">
+                    Disclaimer / Algorithm Limitations <span className="font-normal text-[#64748B]">(Optional)</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={formDisclaimer}
+                    onChange={(e) => setFormDisclaimer(e.target.value)}
+                    placeholder="Example: Best suited for 2D pocket roughing with distinct islands. Not intended for 3D surface finishing. Always run a controller dry-run before machining."
+                    className="w-full px-3 py-2 border border-[#CBD5E1] rounded-[6px]"
+                  />
+                  <p className="text-[11px] text-[#64748B] mt-1">
+                    Displayed to users at the top of your optimizer&apos;s workspace page.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">
                     Workspace Analysis Table Template Rows (Comma-Separated)
                   </label>
                   <input
@@ -5286,13 +5936,13 @@ export default function App() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-3">
                   <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
                     <div className="font-semibold text-[#0F172A] mb-1">
                       Optimizer Package (.zip)
                     </div>
                     <p className="text-[11px] text-[#64748B]">
-                      Admin can download and inspect this .zip file before approving.
+                      Admin can download and inspect this .zip file before approving. Keep under ~500 KB for inline database storage.
                     </p>
                     <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1.5">
                       Select .zip
@@ -5303,7 +5953,7 @@ export default function App() {
                           const f = e.target.files?.[0];
                           if (!f) return;
                           setFormPackageFile(f.name);
-                          if (f.size <= 700 * 1024) {
+                          if (f.size <= 500 * 1024) {
                             const r = new FileReader();
                             r.onload = (ev) =>
                               setFormPackageDataUrl(String(ev.target?.result || ''));
@@ -5312,7 +5962,7 @@ export default function App() {
                             setFormPackageDataUrl('');
                             notify(
                               'info',
-                              `Selected "${f.name}" (${(f.size / 1024).toFixed(0)} KB). Files above 700 KB store filename only.`
+                              `Selected "${f.name}" (${(f.size / 1024).toFixed(0)} KB). Files above 500 KB store filename only to stay within the 1 MB database document limit.`
                             );
                           }
                         }}
@@ -5326,45 +5976,97 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="border border-[#CBD5E1] rounded-[6px] p-3 bg-[#F8FAFC]">
-                    <div className="font-semibold text-[#0F172A] mb-1">
-                      Results Optimizer Sample (.nc)
+                  <div className="space-y-1.5">
+                    <div className="text-[11.5px] font-semibold text-[#334155]">
+                      Before &amp; After Sample Toolpath Files *
                     </div>
                     <p className="text-[11px] text-[#64748B]">
-                      Toolpath from this .nc file will be displayed as the card preview on Home.
+                      Both <strong>Before</strong> and <strong>After</strong> <code className="font-mono">.nc</code> files are required and must use the <strong>exact same part geometry</strong> for side-by-side comparison on the Optimizers page.
                     </p>
-                    <label className="inline-block px-2.5 py-1.5 bg-white border border-[#94A3B8] rounded cursor-pointer hover:bg-[#F1F5F9] mt-1.5">
-                      Select .nc
-                      <input
-                        type="file"
-                        accept=".nc,.tap,.cnc,.ngc,.txt"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          setFormSampleFileName(f.name);
-                          const r = new FileReader();
-                          r.onload = (ev) => setFormSampleContent(String(ev.target?.result || ''));
-                          r.readAsText(f);
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                    {formSampleFileName && (
-                      <div className="text-[11px] font-mono text-[#15803D] mt-1.5 truncate">
-                        {formSampleFileName}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+                      <div className="border border-[#FECACA] rounded-[6px] p-3 bg-[#FEF2F2]/50">
+                        <div className="font-semibold text-[#991B1B] mb-1">
+                          Before Optimizer Sample (.nc) *
+                        </div>
+                        <p className="text-[11px] text-[#7F1D1D]/80">
+                          Original unoptimized baseline .nc (same geometry as After).
+                        </p>
+                        <label className="inline-block px-2.5 py-1.5 bg-white border border-[#FCA5A5] text-[#991B1B] rounded cursor-pointer hover:bg-[#FEF2F2] mt-1.5">
+                          Select Before .nc
+                          <input
+                            type="file"
+                            accept=".nc,.tap,.cnc,.ngc,.txt"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              setFormBeforeSampleFileName(f.name);
+                              const r = new FileReader();
+                              r.onload = (ev) =>
+                                setFormBeforeSampleContent(String(ev.target?.result || ''));
+                              r.readAsText(f);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        {formBeforeSampleFileName ? (
+                          <div className="text-[11px] font-mono text-[#15803D] mt-1.5 truncate">
+                            {formBeforeSampleFileName}
+                          </div>
+                        ) : (
+                          <div className="text-[10.5px] text-[#B91C1C] mt-1.5">Required</div>
+                        )}
                       </div>
-                    )}
+
+                      <div className="border border-[#BFDBFE] rounded-[6px] p-3 bg-[#EFF6FF]/60">
+                        <div className="font-semibold text-[#1E3A8A] mb-1">
+                          After Optimizer Sample (.nc) *
+                        </div>
+                        <p className="text-[11px] text-[#1E40AF]/80">
+                          Optimized output .nc result (same geometry as Before).
+                        </p>
+                        <label className="inline-block px-2.5 py-1.5 bg-white border border-[#93C5FD] text-[#1D4ED8] rounded cursor-pointer hover:bg-[#EFF6FF] mt-1.5">
+                          Select After .nc
+                          <input
+                            type="file"
+                            accept=".nc,.tap,.cnc,.ngc,.txt"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              setFormSampleFileName(f.name);
+                              const r = new FileReader();
+                              r.onload = (ev) =>
+                                setFormSampleContent(String(ev.target?.result || ''));
+                              r.readAsText(f);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        {formSampleFileName ? (
+                          <div className="text-[11px] font-mono text-[#15803D] mt-1.5 truncate">
+                            {formSampleFileName}
+                          </div>
+                        ) : (
+                          <div className="text-[10.5px] text-[#1D4ED8] mt-1.5">Required</div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {formSampleContent && (
+                {(formBeforeSampleContent || formSampleContent) && (
                   <div className="border border-[#D8DEE6] rounded-[6px] overflow-hidden">
-                    <div className="bg-[#F8FAFC] px-3 py-1.5 border-b border-[#E2E8F0] text-[11px] font-mono text-[#475569]">
-                      Home Card Toolpath Preview ({formSampleFileName})
+                    <div className="bg-[#F8FAFC] px-3 py-1.5 border-b border-[#E2E8F0] text-[11px] font-mono text-[#475569] flex flex-wrap items-center justify-between gap-2">
+                      <span>Optimizers Card Before &amp; After Preview</span>
+                      <span className="truncate">
+                        {formBeforeSampleFileName || 'Before missing'} &rarr; {formSampleFileName || 'After missing'}
+                      </span>
                     </div>
-                    <div className="h-36">
-                      <OptimizerSampleToolpathPreview ncText={formSampleContent} />
-                    </div>
+                    <BeforeAfterSamplePreview
+                      beforeNcText={formBeforeSampleContent}
+                      afterNcText={formSampleContent}
+                      heightClass="h-40"
+                    />
                   </div>
                 )}
 
@@ -5468,16 +6170,16 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setActivePage('home')}
+                onClick={() => setActivePage('catalog')}
                 className="px-3 py-1.5 bg-[#1D4ED8] text-white text-xs font-medium rounded-[6px]"
               >
-                Select Optimizer on Home
+                Browse Optimizers
               </button>
             </div>
 
             {savedRuns.length === 0 ? (
               <div className="text-center py-10 text-xs text-[#64748B] border border-dashed border-[#CBD5E1] rounded-[6px]">
-                No saved .nc files yet. Open an optimizer from Home, run an optimization, and click &ldquo;Save to Account&rdquo;.
+                No saved .nc files yet. Open an optimizer from Optimizers, run an optimization, and click &ldquo;Save to Account&rdquo;.
               </div>
             ) : (
               <div className="overflow-x-auto border border-[#E2E8F0] rounded-[6px]">
@@ -6032,8 +6734,7 @@ export default function App() {
                     const devName = opt.developerName || opt.authorName || 'Unknown Developer';
                     const devEmail = opt.developerEmail || opt.authorEmail || '-';
                     const isRejectFormOpen = rejectingOptId === opt.id;
-                    const sampleNcForPreview = getOptimizerSampleNC(opt);
-
+  
                     return (
                       <div
                         key={opt.id}
@@ -6082,6 +6783,25 @@ export default function App() {
                               <span>Download {opt.packageFileName || 'Package (.zip)'}</span>
                             </button>
 
+                            {opt.customBeforeSampleContent && opt.customBeforeSampleContent.trim() && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const blob = new Blob([opt.customBeforeSampleContent], { type: 'text/plain;charset=utf-8' });
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement('a');
+                                  a.href = url;
+                                  a.download = opt.beforeSampleFileName || 'Before_Optimizer_Sample.nc';
+                                  a.click();
+                                  URL.revokeObjectURL(url);
+                                }}
+                                className="px-3 py-1.5 bg-white border border-[#FECACA] hover:bg-[#FEF2F2] text-[#991B1B] text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
+                              >
+                                <Download className="w-3.5 h-3.5 text-[#DC2626]" />
+                                <span>Before: {opt.beforeSampleFileName || 'Sample (.nc)'}</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => {
@@ -6097,7 +6817,7 @@ export default function App() {
                               className="px-3 py-1.5 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium rounded-[6px] inline-flex items-center gap-1.5"
                             >
                               <Download className="w-3.5 h-3.5 text-[#15803D]" />
-                              <span>Download {opt.sampleFileName || 'Sample (.nc)'}</span>
+                              <span>After: {opt.sampleFileName || 'Sample (.nc)'}</span>
                             </button>
                           </div>
                         </div>
@@ -6120,6 +6840,17 @@ export default function App() {
                               </span>
                             </div>
 
+                            {opt.disclaimer && opt.disclaimer.trim() && (
+                              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[4px] p-2.5">
+                                <span className="font-semibold text-[#92400E] block mb-0.5">
+                                  Disclaimer / Algorithm Limitations
+                                </span>
+                                <span className="text-[#78350F] whitespace-pre-line leading-relaxed">
+                                  {opt.disclaimer}
+                                </span>
+                              </div>
+                            )}
+
                             <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-[4px] p-2.5">
                               <span className="font-semibold text-[#334155] block mb-0.5">
                                 Workspace Analysis Table Template Rows
@@ -6133,11 +6864,13 @@ export default function App() {
                           <div className="lg:col-span-5">
                             <div className="border border-[#D8DEE6] rounded-[6px] overflow-hidden h-full flex flex-col">
                               <div className="bg-[#F8FAFC] px-3 py-1.5 border-b border-[#E2E8F0] text-[11px] font-mono text-[#475569]">
-                                Sample Toolpath Preview ({opt.sampleFileName || 'Results_Optimizer_Sample.nc'})
+                                Before &amp; After Toolpath Preview
                               </div>
-                              <div className="h-44 flex-1">
-                                <OptimizerSampleToolpathPreview ncText={sampleNcForPreview} />
-                              </div>
+                              <BeforeAfterSamplePreview
+                                beforeNcText={opt.customBeforeSampleContent || ''}
+                                afterNcText={opt.customSampleContent || ''}
+                                heightClass="h-44 flex-1"
+                              />
                             </div>
                           </div>
                         </div>
@@ -6229,10 +6962,10 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setActivePage('home')}
+                onClick={() => setActivePage('catalog')}
                 className="text-xs text-[#1D4ED8] hover:underline"
               >
-                Back to Home
+                Back to Optimizers
               </button>
             </div>
 
@@ -6504,7 +7237,7 @@ export default function App() {
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setActivePage('home')}
+                  onClick={() => setActivePage('catalog')}
                   className="px-4 py-2 bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] text-[#0F172A] font-medium rounded-[6px]"
                 >
                   Cancel
@@ -6536,6 +7269,7 @@ export default function App() {
           />
         )}
       </main>
+      )}
 
       <YourMachineModal
         isOpen={isMachineModalOpen}
